@@ -1,176 +1,111 @@
-use super::{Visibility, Workspace};
+#[cfg(feature = "workspaces+sway")]
+use super::{WorkspaceKey, WorkspaceState, WorkspaceUpdate};
 use crate::channels::SyncSenderExt;
 use crate::clients::sway::Client;
-use crate::{await_sync, error, spawn};
-use color_eyre::Report;
-use swayipc_async::{InputChange, InputEvent, Node, WorkspaceChange, WorkspaceEvent};
+#[cfg(feature = "keyboard+sway")]
+use crate::spawn;
+use crate::{await_sync, error};
+#[cfg(feature = "keyboard+sway")]
+use swayipc_async::{InputChange, InputEvent};
+#[cfg(feature = "workspaces+sway")]
+use swayipc_async::{Node, WorkspaceChange, WorkspaceEvent};
 use tokio::sync::broadcast::{Receiver, channel};
-
-#[cfg(feature = "workspaces")]
-use super::WorkspaceUpdate;
 
 #[cfg(feature = "workspaces+sway")]
 impl super::WorkspaceClient for Client {
-    fn focus(&self, id: i64) {
-        let client = self.connection().clone();
-        spawn(async move {
-            let mut client = client.lock().await;
+    fn state(&self) -> WorkspaceState {
+        let workspaces = await_sync(get_workspaces(self));
 
-            let workspace = client
-                .get_workspaces()
-                .await?
-                .into_iter()
-                .find(|w| w.id == id);
-
-            let Some(workspace) = workspace else {
-                return Err(Report::msg(format!("couldn't find workspace with id {id}")));
-            };
-
-            // Numbered workspaces are focused by number rather than name.
-            // The name can be changed by another process (e.g. a
-            // workspace renamer reacting to the focus-change this same
-            // command causes) in the gap between the query above and the
-            // command below, which previously made sway create a new,
-            // empty workspace instead of focusing the existing one. The
-            // number is stable across such renames, so prefer it when
-            // available; sway reports -1 for workspaces with no number.
-            let command = if workspace.num >= 0 {
-                format!("workspace number {}", workspace.num)
-            } else {
-                format!("workspace {}", workspace.name)
-            };
-
-            if let Err(e) = client.run_command(command).await {
-                return Err(Report::msg(format!(
-                    "Couldn't focus workspace '{id}': {e:#}"
-                )));
-            }
-
-            Ok(())
-        });
+        WorkspaceState {
+            focused: workspaces
+                .iter()
+                .find(|w| w.focused)
+                .map(|w| WorkspaceKey::new(&w.output, &w.name)),
+            indices: workspaces
+                .iter()
+                .filter(|w| w.num >= 0)
+                .map(|w| (WorkspaceKey::new(&w.output, &w.name), i64::from(w.num)))
+                .collect(),
+        }
     }
 
     fn subscribe(&self) -> Receiver<WorkspaceUpdate> {
         let (tx, rx) = channel(16);
 
-        let client = self.connection().clone();
-
-        // TODO: this needs refactoring
         await_sync(async {
-            let mut client = client.lock().await;
-            let workspaces = client.get_workspaces().await.expect("to get workspaces");
+            //tracked to catch rename/move
+            let focused = get_workspaces(self)
+                .await
+                .iter()
+                .find(|w| w.focused)
+                .map(|w| w.id);
+            let focused = std::sync::Mutex::new(focused);
 
-            let event =
-                WorkspaceUpdate::Init(workspaces.into_iter().map(Workspace::from).collect());
+            let res = self
+                .add_listener::<WorkspaceEvent>(move |event| {
+                    for event in workspace_updates(event, &mut *crate::lock!(focused)) {
+                        tx.send_expect(event);
+                    }
+                })
+                .await;
 
-            tx.send_expect(event);
-
-            drop(client);
-
-            self.add_listener::<WorkspaceEvent>(move |event| {
-                let update = WorkspaceUpdate::from(event.clone());
-                tx.send_expect(update);
-            })
-            .await
-            .expect("to add listener");
+            if let Err(err) = res {
+                error!("failed to listen to sway workspace events: {err}");
+            }
         });
 
         rx
     }
 }
 
-impl From<Node> for Workspace {
-    fn from(node: Node) -> Self {
-        let visibility = Visibility::from(&node);
+#[cfg(feature = "workspaces+sway")]
+async fn get_workspaces(client: &Client) -> Vec<swayipc_async::Workspace> {
+    client
+        .connection()
+        .lock()
+        .await
+        .get_workspaces()
+        .await
+        .unwrap_or_else(|err| {
+            error!("failed to get sway workspaces: {err}");
+            vec![]
+        })
+}
 
-        Self {
-            id: node.id,
-            index: node.num.unwrap_or(0) as i64,
-            name: node.name.unwrap_or_default(),
-            monitor: node.output.unwrap_or_default(),
-            visibility,
+#[cfg(feature = "workspaces+sway")]
+fn workspace_updates(event: &WorkspaceEvent, focused: &mut Option<i64>) -> Vec<WorkspaceUpdate> {
+    let Some(node) = &event.current else {
+        return vec![];
+    };
+
+    let (Some(output), Some(name)) = (&node.output, &node.name) else {
+        return vec![];
+    };
+
+    let key = WorkspaceKey::new(output, name);
+
+    match event.change {
+        WorkspaceChange::Focus => {
+            *focused = Some(node.id);
+            vec![WorkspaceUpdate::Focused(key)]
         }
+        WorkspaceChange::Init => index_event(node, key).into_iter().collect(),
+        // the key changes on rename/move,
+        // so the index and focus are re-sent under the new key
+        WorkspaceChange::Rename | WorkspaceChange::Move => {
+            let focused =
+                (*focused == Some(node.id)).then(|| WorkspaceUpdate::Focused(key.clone()));
+            index_event(node, key).into_iter().chain(focused).collect()
+        }
+        _ => vec![],
     }
 }
 
-impl From<swayipc_async::Workspace> for Workspace {
-    fn from(workspace: swayipc_async::Workspace) -> Self {
-        let visibility = Visibility::from(&workspace);
-
-        Self {
-            id: workspace.id,
-            index: workspace.num as i64,
-            name: workspace.name,
-            monitor: workspace.output,
-            visibility,
-        }
-    }
-}
-
-impl From<&Node> for Visibility {
-    fn from(node: &Node) -> Self {
-        if node.focused {
-            Self::focused()
-        } else if node.visible.unwrap_or(false) {
-            Self::visible()
-        } else {
-            Self::Hidden
-        }
-    }
-}
-
-impl From<&swayipc_async::Workspace> for Visibility {
-    fn from(workspace: &swayipc_async::Workspace) -> Self {
-        if workspace.focused {
-            Self::focused()
-        } else if workspace.visible {
-            Self::visible()
-        } else {
-            Self::Hidden
-        }
-    }
-}
-
-#[cfg(feature = "workspaces")]
-impl From<WorkspaceEvent> for WorkspaceUpdate {
-    fn from(event: WorkspaceEvent) -> Self {
-        match event.change {
-            WorkspaceChange::Init => {
-                Self::Add(event.current.expect("Missing current workspace").into())
-            }
-            WorkspaceChange::Empty => {
-                Self::Remove(event.current.expect("Missing current workspace").id)
-            }
-            WorkspaceChange::Focus => Self::Focus {
-                old: event.old.map(Workspace::from),
-                new: Workspace::from(event.current.expect("Missing current workspace")),
-            },
-            WorkspaceChange::Move => {
-                Self::Move(event.current.expect("Missing current workspace").into())
-            }
-            WorkspaceChange::Rename => {
-                if let Some(node) = event.current {
-                    Self::Rename {
-                        id: node.id,
-                        name: node.name.unwrap_or_default(),
-                    }
-                } else {
-                    Self::Unknown
-                }
-            }
-            WorkspaceChange::Urgent => {
-                if let Some(node) = event.current {
-                    Self::Urgent {
-                        id: node.id,
-                        urgent: node.urgent,
-                    }
-                } else {
-                    Self::Unknown
-                }
-            }
-            _ => Self::Unknown,
-        }
-    }
+#[cfg(feature = "workspaces+sway")]
+fn index_event(node: &Node, key: WorkspaceKey) -> Option<WorkspaceUpdate> {
+    node.num
+        .filter(|num| *num >= 0)
+        .map(|num| WorkspaceUpdate::Index(key, i64::from(num)))
 }
 
 #[cfg(feature = "keyboard+sway")]

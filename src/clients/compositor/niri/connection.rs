@@ -1,8 +1,7 @@
 /// Taken from the `niri_ipc` crate.
 /// Only a relevant snippet has been extracted
 /// to reduce compile times.
-use crate::clients::compositor::Workspace as IronWorkspace;
-use crate::{await_sync, clients::compositor::Visibility};
+use crate::await_sync;
 use core::str;
 use serde::{Deserialize, Serialize};
 use std::io::Result;
@@ -14,7 +13,7 @@ use tokio::{
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub enum Request {
-    Action(Action),
+    Workspaces,
     EventStream,
 }
 
@@ -24,17 +23,6 @@ pub type Reply = std::result::Result<Response, String>;
 pub enum Response {
     Handled,
     Workspaces(Vec<Workspace>),
-}
-
-#[derive(Debug, Serialize, Deserialize, Clone)]
-pub enum Action {
-    FocusWorkspace { reference: WorkspaceReferenceArg },
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-pub enum WorkspaceReferenceArg {
-    Name(String),
-    Id(u64),
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -47,32 +35,10 @@ pub struct Workspace {
     pub is_focused: bool,
 }
 
-impl From<&Workspace> for IronWorkspace {
-    fn from(workspace: &Workspace) -> IronWorkspace {
-        // Workspaces in niri don't neccessarily have names.
-        // If the niri workspace has a name then it is assigned as is,
-        // but if it does not have a name, the monitor index is used.
-        Self {
-            id: workspace.id as i64,
-            index: workspace.idx as i64,
-            name: workspace.name.clone().unwrap_or(workspace.idx.to_string()),
-            monitor: workspace.output.clone().unwrap_or_default(),
-            visibility: if workspace.is_active {
-                Visibility::Visible {
-                    focused: workspace.is_focused,
-                }
-            } else {
-                Visibility::Hidden
-            },
-        }
-    }
-}
-
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub enum Event {
     WorkspacesChanged { workspaces: Vec<Workspace> },
     WorkspaceActivated { id: u64, focused: bool },
-    WorkspaceUrgencyChanged { id: u64, urgent: bool },
     Other,
 }
 
@@ -110,9 +76,13 @@ impl Connection {
 
         let events = move || {
             buf.clear();
-            await_sync(async {
-                reader.read_line(&mut buf).await.unwrap_or(0);
-            });
+            let read = await_sync(reader.read_line(&mut buf))?;
+            if read == 0 {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "niri event stream closed",
+                ));
+            }
             let event: Event = serde_json::from_str(&buf).unwrap_or(Event::Other);
             Ok(event)
         };

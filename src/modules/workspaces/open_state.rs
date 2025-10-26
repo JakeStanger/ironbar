@@ -1,4 +1,4 @@
-use crate::clients::compositor::Visibility;
+use crate::clients::workspaces::Visibility;
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum OpenState {

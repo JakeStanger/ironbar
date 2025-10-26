@@ -2,8 +2,11 @@ mod macros;
 mod wl_output;
 mod wl_seat;
 
-use crate::channels::SyncSenderExt;
 use crate::{arc_mut, lock, register_client, spawn, spawn_blocking};
+use std::process::exit;
+use std::sync::{Arc, Mutex};
+
+use crate::channels::SyncSenderExt;
 use calloop_channel::Event::Msg;
 use ironbar_core::error::{ERR_CHANNEL_RECV, ExitCode};
 use smithay_client_toolkit::output::OutputState;
@@ -16,8 +19,6 @@ use smithay_client_toolkit::seat::SeatState;
 use smithay_client_toolkit::{
     delegate_output, delegate_registry, delegate_seat, registry_handlers,
 };
-use std::process::exit;
-use std::sync::{Arc, Mutex};
 use thiserror::Error;
 use tokio::sync::{broadcast, mpsc};
 use tracing::{debug, error, trace};
@@ -32,6 +33,22 @@ cfg_select! {
         use wlr_foreign_toplevel::manager::ToplevelManagerState;
         pub use wlr_foreign_toplevel::{ToplevelEvent, ToplevelHandle, ToplevelInfo};
 
+    }
+    _ => {}
+}
+
+cfg_select! {
+    feature = "workspaces" => {
+        mod ext_workspace;
+
+        use crate::{delegate_workspace_group_handle, delegate_workspace_handle, delegate_workspace_manager};
+        use ext_workspace::manager::WorkspaceManagerState;
+
+        pub use ext_workspace::{Workspace, WorkspaceEvent};
+        #[cfg(any(test, feature = "workspaces+sway"))]
+        pub use ext_workspace::State as WorkspaceState;
+        #[cfg(test)]
+        pub use ext_workspace::WorkspaceCapabilities;
     }
     _ => {}
 }
@@ -64,6 +81,8 @@ pub enum Event {
     Toplevel(ToplevelEvent),
     #[cfg(feature = "clipboard")]
     Clipboard(ClipboardItem),
+    #[cfg(feature = "workspaces")]
+    Workspace(WorkspaceEvent),
 }
 
 #[derive(Debug)]
@@ -83,6 +102,11 @@ pub enum Request {
     CopyToClipboard(ClipboardItem),
     #[cfg(feature = "clipboard")]
     ClipboardItem,
+
+    #[cfg(feature = "workspaces")]
+    WorkspacesAll,
+    #[cfg(feature = "workspaces")]
+    WorkspaceActivate(usize),
 }
 
 #[derive(Debug)]
@@ -97,6 +121,9 @@ pub enum Response {
 
     #[cfg(feature = "clipboard")]
     ClipboardItem(Option<ClipboardItem>),
+
+    #[cfg(feature = "workspaces")]
+    WorkspacesAll(Option<Vec<Workspace>>),
 }
 
 #[derive(Debug)]
@@ -133,6 +160,8 @@ pub struct Client {
     toplevel_channel: BroadcastChannel<ToplevelEvent>,
     #[cfg(feature = "clipboard")]
     clipboard_channel: BroadcastChannel<ClipboardItem>,
+    #[cfg(feature = "workspaces")]
+    workspace_channel: BroadcastChannel<WorkspaceEvent>,
 }
 
 impl Client {
@@ -149,6 +178,9 @@ impl Client {
         #[cfg(feature = "clipboard")]
         let clipboard_channel = broadcast::channel(32);
 
+        #[cfg(feature = "workspaces")]
+        let workspace_channel = broadcast::channel(32);
+
         spawn_blocking(move || {
             Environment::spawn(event_tx, request_rx, response_tx);
         });
@@ -162,6 +194,9 @@ impl Client {
             #[cfg(feature = "clipboard")]
             let clipboard_tx = clipboard_channel.0.clone();
 
+            #[cfg(feature = "workspaces")]
+            let workspace_tx = workspace_channel.0.clone();
+
             spawn(async move {
                 while let Some(event) = event_rx.recv().await {
                     match event {
@@ -170,6 +205,8 @@ impl Client {
                         Event::Toplevel(event) => toplevel_tx.send_expect(event),
                         #[cfg(feature = "clipboard")]
                         Event::Clipboard(item) => clipboard_tx.send_expect(item),
+                        #[cfg(feature = "workspaces")]
+                        Event::Workspace(event) => workspace_tx.send_expect(event),
                     }
                 }
             });
@@ -184,6 +221,8 @@ impl Client {
             toplevel_channel: toplevel_channel.into(),
             #[cfg(feature = "clipboard")]
             clipboard_channel: clipboard_channel.into(),
+            #[cfg(feature = "workspaces")]
+            workspace_channel: workspace_channel.into(),
         }
     }
 
@@ -225,6 +264,10 @@ pub struct Environment {
     #[cfg(feature = "clipboard")]
     copy_paste_sources: Vec<CopyPasteSource>,
 
+    // -- workspaces --
+    #[cfg(feature = "workspaces")]
+    workspace_manager_state: Option<WorkspaceManagerState>,
+
     // local state
     #[cfg(feature = "clipboard")]
     clipboard: Arc<Mutex<Option<ClipboardItem>>>,
@@ -249,6 +292,15 @@ cfg_select! {
         delegate_data_control_device!(Environment);
         delegate_data_control_offer!(Environment);
         delegate_data_control_source!(Environment);
+    }
+    _ => {}
+}
+
+cfg_select! {
+    feature = "workspaces" => {
+        delegate_workspace_manager!(Environment);
+        delegate_workspace_group_handle!(Environment);
+        delegate_workspace_handle!(Environment);
     }
     _ => {}
 }
@@ -307,12 +359,30 @@ impl Environment {
                 }
             };
 
+        #[cfg(feature = "workspaces")]
+        let workspace_manager_state = match WorkspaceManagerState::bind(&globals, &qh) {
+            Ok(state) => Some(state),
+            Err(error) => {
+                error!(
+                    "{}",
+                    Error::UnsupportedProtocol {
+                        error,
+                        name: "ext_workspace",
+                        modules: &["workspaces"]
+                    }
+                );
+                None
+            }
+        };
+
         let mut env = Self {
             registry_state,
             output_state,
             seat_state,
             #[cfg(feature = "clipboard")]
             data_control_device_manager_state,
+            #[cfg(feature = "workspaces")]
+            workspace_manager_state,
             queue_handle: qh,
             event_tx,
             response_tx,
@@ -401,6 +471,23 @@ impl Environment {
             Msg(Request::ClipboardItem) => {
                 let item = lock!(env.clipboard).clone();
                 env.response_tx.send_expect(Response::ClipboardItem(item));
+            }
+            #[cfg(feature = "workspaces")]
+            Msg(Request::WorkspacesAll) => {
+                let workspaces = env
+                    .workspace_manager_state
+                    .as_ref()
+                    .map(|manager| manager.workspaces().to_vec());
+
+                env.response_tx
+                    .send_expect(Response::WorkspacesAll(workspaces));
+            }
+            #[cfg(feature = "workspaces")]
+            Msg(Request::WorkspaceActivate(id)) => {
+                if let Some(manager) = &env.workspace_manager_state {
+                    manager.activate(id);
+                }
+                env.response_tx.send_expect(Response::Ok);
             }
             calloop_channel::Event::Closed => error!("request channel unexpectedly closed"),
         }
