@@ -47,6 +47,14 @@ For example:
 poll:5000:uptime -p | cut -d ' ' -f2-
 ```
 
+You can also omit the mode and/or interval. The following are all valid:
+
+```
+poll:uptime -p | cut -d ' ' -f2-
+5000:uptime -p | cut -d ' ' -f2-
+uptime -p | cut -d ' ' -f2-
+```
+
 #### Embedding
 
 Some string config options support "embedding scripts". This allows you to mix static/dynamic content.
@@ -60,42 +68,10 @@ Scripts can be embedded in these cases using `{{double braces}}` and the shortha
 
 ### Longhand (object)
 
+> [!IMPORTANT]
+> Oneshot scripts do not support longhand format.
+
 An object consisting of the `cmd` key and optionally the `mode` and/or `interval` keys.
-
-<details>
-<summary>JSON</summary>
-
-```json
-{
-  "mode": "poll",
-  "interval": 5000,
-  "cmd": "uptime -p | cut -d ' ' -f2-"
-}
-```
-</details>
-
-<details>
-<summary>YAML</summary>
-
-```yaml
-mode: poll
-interval: 5000
-cmd: "uptime -p | cut -d ' ' -f2-"
-```
-</details>
-
-<details>
-<summary>TOML</summary>
-
-```toml
-mode = "poll"
-interval = 5000
-cmd = "uptime -p | cut -d ' ' -f2-"
-```
-</details>
-
-<details>
-<summary>Corn</summary>
 
 ```corn
 {
@@ -104,4 +80,3 @@ cmd = "uptime -p | cut -d ' ' -f2-"
   cmd = "uptime -p | cut -d ' ' -f2-"
 }
 ```
-</details>

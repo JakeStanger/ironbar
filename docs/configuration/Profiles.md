@@ -1,10 +1,14 @@
-Some modules support a `profiles` configuration option, which utilises the standardised configuration profiles system.
+Some modules support a `profiles` configuration option, which utilises a standardised configuration profiles system.
 This allows a subset of the module's configuration options to be overwritten depending on a defined value.
+
 The value is related to the module's state, and is normally a number of some sort. 
 Examples include volume and brightness percentage.
 
-Profiles are defined as a map of the profile name to its state matcher (the special `when` key) and configuration.
-The state matches on any value **equal to or below** the specified threshold.
+Profiles are defined as a map, where the key is the profile name, 
+and the value is its state matcher (the special `when` key) and attached configuration.
+
+For numerical state matchers, the state matches on any value **equal to or below** the specified threshold.
+Some modules will use string matchers which look for an exact match.
 
 Properties supported by the profiles system are marked as such 
 on a module's documentation page in the configuration section.

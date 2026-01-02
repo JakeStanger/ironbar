@@ -1,75 +1,21 @@
+---
+title: Cairo
+description: Allows you to render custom content using the Lua and the Cairo drawing library. This is an advanced feature which provides a powerful escape hatch, allowing you to fetch data and render anything using an embedded scripting environment.
+---
+
+> [!NOTE]
+> The Lua engine uses LuaJIT 5.1, and requires the use of a library called `lgi`.
+> Ensure you have the correct lua-lgi package installed.
+
 Allows you to render custom content using the Lua and the Cairo drawing library.
 This is an advanced feature which provides a powerful escape hatch, allowing you to fetch data and render anything
 using an embedded scripting environment.
 
 Scripts are automatically hot-reloaded.
 
-> [!NOTE]
-> The Lua engine uses LuaJIT 5.1, and requires the use of a library called `lgi`.
-> Ensure you have the correct lua-lgi package installed.
-
 ![Circle clock](https://f.jstanger.dev/github/ironbar/cairo-clock.png)
 
-## Configuration
-
-> Type: `cairo`
-
-| Name               | Type      | Default | Description                                        |
-|--------------------|-----------|---------|----------------------------------------------------|
-| `path`             | `string`  | `null`  | The path to the Lua script to load.                |
-| `frequency`        | `float`   | `200`   | The number of milliseconds between each draw call. |
-| `width`            | `integer` | `42`    | The canvas width in pixels.                        |
-| `height`           | `integer` | `42`    | The canvas height in pixels.                       |
-
-<details>
-<summary>JSON</summary>
-
-```json
-{
-  "center": [
-    {
-      "type": "cairo",
-      "path": ".config/ironbar/clock.lua",
-      "frequency": 100,
-      "width": 300,
-      "height": 300
-    }
-  ]
-}
-
-```
-
-</details>
-
-<details>
-<summary>TOML</summary>
-
-```toml
-[[center]]
-type = "cairo"
-path = ".config/ironbar/clock.lua"
-frequency = 100
-width = 300
-height = 300
-```
-</details>
-
-<details>
-<summary>YAML</summary>
-
-```yaml
-center:
-- type: cairo
-  path: .config/ironbar/clock.lua
-  frequency: 100
-  width: 300
-  height: 300
-```
-
-</details>
-
-<details>
-<summary>Corn</summary>
+## Example
 
 ```corn
 let { 
@@ -86,9 +32,13 @@ let {
 }
 ```
 
-</details>
+## Configuration
 
-### Script
+> Type: `cairo`
+
+%properties%
+
+## Script
 
 Every script must return a function or callable table with three parameters:
 - Cairo context (required)
@@ -96,7 +46,7 @@ Every script must return a function or callable table with three parameters:
 - Height of the drawing area (can be omitted)
 
 Outside of this, you can do whatever you like.
-Ironbar's own API is documented [here](lua).
+Ironbar's own API is documented [here](/dynamic-content/lua).
 
 Basic examples, which draw a red square
 - As anonymous function:
@@ -218,7 +168,7 @@ return draw_clock
 > [!TIP]
 > The C documentation for the Cairo context interface can be found [here](https://www.cairographics.org/manual/cairo-cairo-t.html).
 > The Lua interface provides a slightly friendlier API which restructures things slightly.
-> The `cairo_` prefix is dropped, and the `cairo_t *cr` parameters are replaced with a namespaced call. 
+> The `cairo_` prefix is dropped, and the `cairo_t *cr` parameters are replaced with a method on the context.
 > For example, `cairo_paint (cairo_t *cr)` becomes `cr:paint()`
 
 > [!TIP]
