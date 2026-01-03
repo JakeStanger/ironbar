@@ -27,7 +27,7 @@ use tokio::sync::mpsc;
 use tracing::{debug, error, trace, warn};
 
 #[derive(Debug, Deserialize, Clone, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 pub struct LauncherModule {
     /// List of app IDs (or classes) to always show regardless of open state,
@@ -46,9 +46,9 @@ pub struct LauncherModule {
     /// **Default**: `true`
     show_icons: bool,
 
-    /// Size in pixels to render icon at (image icons only).
+    /// The size in pixels to render icons at.
     ///
-    /// **Default**: `32`
+    /// This only applies to image icons - textual icon size is controlled via CSS.
     icon_size: i32,
 
     /// Whether items should be added from right-to-left
@@ -59,9 +59,8 @@ pub struct LauncherModule {
     /// **Default**: `false`
     reversed: bool,
 
-    /// Whether to minimize a window if it is focused when clicked.
-    ///
-    /// **Default**: `true`
+    /// Whether left-clicking on the entry for a focused window
+    /// should minimise it.
     minimize_focused: bool,
 
     /// The number of items to show on a page.
@@ -77,8 +76,6 @@ pub struct LauncherModule {
     page_size: usize,
 
     /// Module UI icons (separate from app icons shown for items).
-    ///
-    /// See [icons](#icons).
     #[serde(default)]
     icons: Icons,
 
@@ -87,27 +84,20 @@ pub struct LauncherModule {
     /// **Default**: `16`
     pagination_icon_size: i32,
 
-    // -- common --
-    /// Truncate application names on the bar if they get too long.
-    /// See [truncate options](module-level-options#truncate-mode).
-    ///
-    /// **Default**: `Auto (end)`
-    truncate: TruncateMode,
-
-    /// Truncate application names in popups if they get too long.
-    /// See [truncate options](module-level-options#truncate-mode).
-    ///
-    /// **Default**: `{ mode = "middle" max_length = 25 }`
-    truncate_popup: TruncateMode,
-
-    /// See [layout options](module-level-options#layout)
-    #[serde(default, flatten)]
-    layout: LayoutConfig,
-
     /// Command used to launch applications.
     ///
     /// **Default**: `gtk-launch`
     launch_command: String,
+
+    // -- common --
+    /// The truncation options to use for application names displayed on the bar.
+    truncate: TruncateMode,
+
+    /// The truncation options to use for application names displayed in popups.
+    truncate_popup: TruncateMode,
+
+    #[serde(default, flatten)]
+    layout: LayoutConfig,
 
     /// See [common options](module-level-options#common-options).
     #[serde(flatten)]
@@ -140,7 +130,7 @@ impl Default for LauncherModule {
 }
 
 #[derive(Debug, Deserialize, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 struct Icons {
     /// Icon to show for page back button.
@@ -148,9 +138,7 @@ struct Icons {
     /// **Default**: `󰅁`
     page_back: String,
 
-    /// Icon to show for page back button.
-    ///
-    /// **Default**: `>`
+    /// Icon to show for page forward button.
     page_forward: String,
 }
 

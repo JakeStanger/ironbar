@@ -69,8 +69,6 @@ use color_eyre::Result;
 use gtk::PositionType;
 use gtk::prelude::ObjectExt;
 use ironbar_macros::HotReload;
-#[cfg(feature = "extras")]
-use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -114,7 +112,7 @@ pub fn get_double_click_time_ms() -> u64 {
 
 #[derive(Debug, Deserialize, Clone, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
-#[cfg_attr(feature = "extras", derive(JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 pub enum ModuleConfig {
     #[cfg(feature = "battery")]
     Battery(Box<BatteryModule>),
@@ -280,15 +278,58 @@ impl ModuleConfig {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(feature = "extras", derive(JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 pub enum MonitorConfig {
+    /// # Single
+    ///
+    /// A single bar config for this monitor.
+    /// This takes an object representing the bar config.
+    ///
+    /// See [Bar-level options](/configuration/bar-level-options) for bar configuration details.
+    ///
+    /// # Example
+    ///
+    /// ```corn
+    /// let {
+    ///     $clock = { type = "clock" }
+    ///
+    /// } in {
+    ///     monitors = {
+    ///         DP-1 = { name = "DP-1" center = [ $clock ] }
+    ///         DP-2 = { name = "DP-2" center = [ $clock ] }
+    ///     }
+    /// }
+    /// ```
     Single(BarConfig),
+
+    /// # Multiple
+    ///
+    /// Multiple bars configured on this monitor.
+    /// This takes an array, where each object is its own full bar config.
+    ///
+    /// See [Bar-level options](/configuration/bar-level-options) for bar configuration details.
+    ///
+    /// # Example
+    ///
+    /// ```corn
+    /// let {
+    ///     $clock = { type = "clock" }
+    ///
+    /// } in {
+    ///     monitors = {
+    ///         DP-1 = [
+    ///             { name = "DP-1_A" center = [ $clock ] position = "top" }
+    ///             { name = "DP-1_B" center = [ $clock ] position = "bottom" }
+    ///         ]
+    ///     }
+    /// }
+    /// ```
     Multiple(Vec<BarConfig>),
 }
 
 #[derive(Debug, Default, Deserialize, Copy, Clone, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "extras", derive(JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 pub enum BarPosition {
     Top,
     #[default]
@@ -310,7 +351,7 @@ impl From<BarPosition> for PositionType {
 
 #[derive(Debug, Default, Deserialize, Copy, Clone, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "extras", derive(JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 pub enum AutohideListener {
     #[default]
     Hover,
@@ -319,12 +360,16 @@ pub enum AutohideListener {
 }
 
 #[derive(Debug, Default, Deserialize, Copy, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "extras", derive(JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 pub struct MarginConfig {
+    /// The gap between the bar and the bottom screen edge.
     pub bottom: i32,
+    /// The gap between the bar and the left screen edge.
     pub left: i32,
+    /// The gap between the bar and the right screen edge.
     pub right: i32,
+    /// The gap between the bar and the top screen edge.
     pub top: i32,
 }
 
@@ -333,47 +378,52 @@ pub struct MarginConfig {
 /// These options can either be written at the very top object of your config,
 /// or within an object in the [monitors](#monitors) config,
 /// depending on your [use-case](#2-pick-your-use-case).
-///
 #[derive(Debug, Deserialize, Clone, PartialEq, HotReload)]
-#[cfg_attr(feature = "extras", derive(JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 pub struct BarConfig {
     /// A unique identifier for the bar, used for controlling it over IPC.
-    /// If not set, uses a generated integer suffix.
+    /// If not set, the bar will be given an automatically generated name.
     ///
-    /// **Default**: `bar-n`
+    /// The name can also be used for targeting the bar from CSS.
+    ///
+    /// # Example
+    ///
+    /// ```corn
+    /// { name = "my-bar" }
+    /// ```
+    ///
+    /// ```sh
+    /// ironbar bar my-bar hide
+    /// ```
     #[hot_reload(recreate)]
     pub name: Option<String>,
 
-    /// The bar's position on screen.
-    ///
-    /// **Valid options**: `top`, `bottom`, `left`, `right`
-    /// <br>
-    /// **Default**: `bottom`
+    /// The screen edge to place the bar against.
     #[hot_reload(normal)]
     pub position: BarPosition,
 
-    /// Whether to anchor the bar to the edges of the screen.
-    /// Setting to false centers the bar.
-    ///
-    /// **Default**: `true`
+    /// Whether to anchor the bar to the edges of the screen, stretching it along the full edge.
+    /// Setting to `false` will reduce the bar width (or height) to only the required space,
+    /// and attempts to centre the bar along its main edge.
     #[hot_reload(normal)]
     pub anchor_to_edges: bool,
 
     /// The bar's height in pixels.
+    /// For vertical bars, this controls the width.
     ///
-    /// Note that GTK treats this as a target minimum,
-    /// and if content inside the bar is over this,
-    /// it will automatically expand to fit.
-    ///
-    /// **Default**: `42`
+    /// > [!NOTE]
+    /// > GTK treats this as a target minimum,
+    /// > and if content inside the bar is over this,
+    /// > it will automatically expand to fit.
     #[hot_reload(normal)]
     pub height: i32,
 
-    /// The margin to use on each side of the bar, in pixels.
-    /// Object which takes `top`, `bottom`, `left` and `right` keys.
+    /// The gaps to place between each bar edge and the screen edge, in pixels.
     ///
-    /// **Default**: `0` on all sides.
+    /// If `exclusive_zone` is enabled,
+    /// this also creates a gap between the bar and any windows
+    /// along that edge.
     ///
     /// # Example
     ///
@@ -400,12 +450,9 @@ pub struct BarConfig {
     /// > Traditional shell surfaces will typically be rendered between the bottom and top layers.
     /// > Fullscreen shell surfaces are typically rendered at the top layer.
     /// > Multiple surfaces can share a single layer, and ordering within a single layer is undefined.
-    ///
-    /// **Valid options**: `background`, `bottom`, `top`, `overlay`
-    /// <br>
-    /// **Default**: `top`
-    #[serde(deserialize_with = "r#impl::deserialize_layer")]
+    #[serde(deserialize_with = "r#impl::deserialize_layer", skip_serializing)]
     #[cfg_attr(feature = "extras", schemars(schema_with = "r#impl::schema_layer"))]
+    #[cfg_attr(feature = "extras", schemars(extend("default" = "top")))]
     #[hot_reload(normal)]
     pub layer: gtk_layer_shell::Layer,
 
@@ -413,15 +460,12 @@ pub struct BarConfig {
     ///
     /// When true, this prevents windows from rendering in the same space
     /// as the bar, causing them to shift.
-    ///
-    /// **Default**: `true` unless `start_hidden` is set.
+    #[cfg_attr(feature = "extras", schemars(extend("default" = "`true` unless `start_hidden` is set")))]
     #[hot_reload(recreate)]
     pub exclusive_zone: Option<bool>,
 
     /// The size of the gap in pixels
     /// between the bar and the popup window.
-    ///
-    /// **Default**: `5`
     #[hot_reload(normal)]
     pub popup_gap: i32,
 
@@ -429,54 +473,85 @@ pub struct BarConfig {
     ///
     /// When enabled, clicking outside the popup will close it.
     /// On some compositors, this may also aggressively steal mouse/keyboard focus.
-    ///
-    /// **Default**: `false`
     #[hot_reload(recreate)]
     pub popup_autohide: bool,
 
     /// Whether the bar should be hidden when Ironbar starts.
-    ///
-    /// **Default**: `false`, unless `autohide` is set.
     #[hot_reload(ignore)]
+    #[cfg_attr(feature = "extras", schemars(extend("default" = "`true` if `autohide` enabled")))]
     pub start_hidden: Option<bool>,
 
     /// The duration in milliseconds before the bar is hidden after the cursor leaves.
     /// Leave unset to disable auto-hide behaviour.
-    ///
-    /// **Default**: `null`
     #[hot_reload(recreate)]
     pub autohide: Option<u64>,
 
     /// The height in pixels of the hotspot that reveals the bar
+    /// when autohide is enabled.
     ///
-    /// **Default**: `5`
+    /// The default will be fine in the majority of cases for a `hover` listener,
+    /// however you may want to increase it for `scroll` and `click` listeners.
     #[hot_reload(recreate)]
     pub autohide_hotspot_height: i32,
 
-    /// Listener used for revealing the bar
-    /// Options: Hover, Scroll, Click
+    /// The type of event that reveals the bar
+    /// when autohide is enabled.
     ///
-    /// **Default**: `motion`
+    /// For `hover`, the bar is shown as soon as the cursor enters the hotspot.
+    /// For `scroll` and `click`, the bar remains hidden until the action is performed within the hotspot.
     #[hot_reload(recreate)]
     pub autohide_listener: AutohideListener,
 
     /// An array of modules to append to the start of the bar.
-    /// Depending on the orientation, this is either the top of the left edge.
+    /// Depending on the orientation, this is either the top or the left edge.
     ///
-    /// **Default**: `[]`
+    /// This takes any module type.
+    /// Refer to the modules section of the documentation for more information.
+    ///
+    /// Information on modules can be found [here](/modules).
+    ///
+    /// # Example
+    ///
+    /// ```corn
+    /// {
+    ///     start = [ { type = "workspaces" } ]
+    /// }
+    /// ```
     #[hot_reload(modules)]
     pub start: Option<Vec<ModuleConfig>>,
 
     /// An array of modules to append to the center of the bar.
     ///
-    /// **Default**: `[]`
+    /// This takes any module type.
+    /// Refer to the modules section of the documentation for more information.
+    ///
+    /// Information on modules can be found [here](/modules).
+    ///
+    /// # Example
+    ///
+    /// ```corn
+    /// {
+    ///     center = [ { type = "focused" } ]
+    /// }
+    /// ```
     #[hot_reload(modules)]
     pub center: Option<Vec<ModuleConfig>>,
 
     /// An array of modules to append to the end of the bar.
     /// Depending on the orientation, this is either the bottom or right edge.
     ///
-    /// **Default**: `[]`
+    /// This takes any module type.
+    /// Refer to the modules section of the documentation for more information.
+    ///
+    /// Information on modules can be found [here](/modules).
+    ///
+    /// # Example
+    ///
+    /// ```corn
+    /// {
+    ///     end = [ { type = "clock" } ]
+    /// }
+    /// ```
     #[hot_reload(modules)]
     pub end: Option<Vec<ModuleConfig>>,
 }
@@ -505,31 +580,9 @@ impl Default for BarConfig {
 }
 
 #[derive(Debug, Deserialize, Clone, Default)]
-#[cfg_attr(feature = "extras", derive(JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 pub struct Config {
-    /// A map of [ironvar](ironvar) keys and values
-    /// to initialize Ironbar with on startup.
-    ///
-    /// **Default**: `{}`
-    ///
-    /// # Example
-    ///
-    /// The following initializes an ironvar called `foo` set to `bar` on startup:
-    ///
-    /// ```corn
-    /// { ironvar_defaults.foo = "bar" }
-    /// ```
-    ///
-    /// The variable can then be immediately fetched without needing to be manually set:
-    ///
-    /// ```sh
-    /// $ ironbar get foo
-    /// ok
-    /// bar
-    /// ```
-    pub ironvar_defaults: Option<HashMap<Box<str>, String>>,
-
     /// The configuration for the bar.
     /// Setting through this will enable a single identical bar on each monitor.
     #[serde(flatten)]
@@ -547,27 +600,81 @@ pub struct Config {
     /// - a single object, which denotes a single bar for that monitor,
     /// - an array of multiple objects, which denotes multiple for that monitor.
     ///
-    /// Providing this option overrides the single, global `bar` option.
+    /// You can have a mix of single and multiple bars for each monitor.
+    ///
+    /// > [!IMPORTANT]
+    /// > This key should only be included in your config if your setup varies from
+    /// > the default single bar across all monitors.
+    ///
+    /// > Providing this option will disable the single top-level bar.
     pub monitors: Option<HashMap<String, MonitorConfig>>,
 
     /// The name of the GTK icon theme to use.
     /// Leave unset to use the default system theme.
     ///
-    /// **Default**: `null`
+    /// # Example
+    ///
+    /// ```corn
+    /// { icon_theme = "Adwaita" }
+    /// ```
     pub icon_theme: Option<String>,
 
     /// Map of app IDs (or classes) to icon names,
     /// overriding the app's default icon.
+    ///
+    /// # Example
+    ///
+    /// ```corn
+    /// {
+    ///     icon_overrides.Mailspring = "icon:mail-generic"
+    ///     icon_overrides.zen = "icon:firefox"
+    /// }
+    /// ```
     ///
     /// **Default**: `{}`
     pub icon_overrides: HashMap<String, String>,
 
     /// The time in milliseconds to wait for a double-click.
     /// Can be set to a number (e.g., `250`) or `"gtk"` to use GTK's setting.
-    ///
-    /// **Default**: `250`
     #[serde(default)]
     pub double_click_time: DoubleClickTime,
+
+    /// A map of [ironvar](/dynamic-content/ironvars) keys and values
+    /// that Ironvar should have on startup.
+    ///
+    /// This allows you to provide a sensible fallback on startup
+    /// where a custom module might take some time to initialise otherwise.
+    ///
+    /// Note you do not need to specify all ironvars here -
+    /// you can create/set ironvars outside of this set at runtime.
+    ///
+    /// # Example
+    ///
+    /// ```corn
+    /// {
+    ///   ironvar_defaults.weather = "Loading…"
+    ///   ironvar_defaults.show_clock = "true"
+    ///
+    ///   end = [
+    ///     { type = "label" label = "#weather" }
+    ///     { type = "clock" show_if = "#show_clock" }
+    ///   ]
+    /// }
+    /// ```
+    ///
+    /// You can read the variable straight away, without setting it first:
+    ///
+    /// ```sh
+    /// $ ironbar get weather
+    /// bar
+    /// ```
+    ///
+    /// Variables set this way retain full functionality,
+    /// including the ability to change their values via IPC or Lua.
+    ///
+    /// Defaults are only re-applied on reload if there is not already a value.
+    /// Existing values will NOT be overwritten, including hot-reloading changes to defaults.
+    pub ironvar_defaults: Option<HashMap<Box<str>, String>>,
 
     /// Whether hot-reload is enabled for configuration/styles.
     ///
@@ -576,14 +683,30 @@ pub struct Config {
 
     // force type to be included in schema
     #[cfg(feature = "extras")]
-    __common: CommonConfig
+    __common: CommonConfig,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
-#[cfg_attr(feature = "extras", derive(JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(untagged)]
 pub enum HotReload {
+    /// # All
+    ///
+    /// Enable hot-reloading for configuration and stylesheets.
+    /// # Example
+    ///
+    /// ```corn
+    /// { hot_reload = true }
+    /// ```
     All(bool),
+    /// # Individual
+    ///
+    /// Control hot-reloading per-system.
+    /// # Example
+    ///
+    /// ```corn
+    /// { hot_reload.style = false }
+    /// ```
     Systems(SystemsHotReload),
 }
 
@@ -610,10 +733,13 @@ impl HotReload {
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
-#[cfg_attr(feature = "extras", derive(JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 pub struct SystemsHotReload {
+    /// Enable hot-reloading on the main bar configuration.
     config: bool,
+    /// Enable hot-reloading on stylesheets.
+    /// This also affects sheets loaded via IPC.
     style: bool,
 }
 
@@ -628,12 +754,27 @@ impl Default for SystemsHotReload {
 
 /// Double-click time configuration
 #[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum DoubleClickTime {
-    /// Use GTK's gtk-double-click-time setting
+    /// Use GTK's `gtk-double-click-time` setting.
+    /// This is read from the GTK4 settings file.
+    ///
+    /// # Example
+    ///
+    /// ```corn
+    /// { double_click_time = "gtk" }
+    /// ```
     Gtk,
-    /// Milliseconds
+    /// # Milliseconds
+    ///
+    /// The number of milliseconds allowed between clicks.
+    ///
+    /// # Example
+    ///
+    /// ```corn
+    /// { double_click_time = 250 }
+    /// ```
     #[serde(untagged)]
     Ms(u64),
 }

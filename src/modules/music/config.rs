@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 pub enum PlayerType {
     #[cfg(feature = "music+mpd")]
     Mpd,
@@ -31,23 +31,32 @@ impl Default for PlayerType {
 }
 
 #[derive(Debug, Deserialize, Clone, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 pub struct MusicModule {
-    /// Type of player to connect to
+    /// Type of player to connect to.
     #[serde(default)]
     pub(crate) player_type: PlayerType,
 
     /// Format of current song info to display on the bar.
     ///
-    /// Info on formatting tokens [below](#formatting-tokens).
+    /// The following tokens can be used and will be replaced
+    /// with values from the currently playing track:
+    ///
+    /// | Token        | Description                          |
+    /// |--------------|--------------------------------------|
+    /// | `{title}`    | Title                                |
+    /// | `{album}`    | Album name                           |
+    /// | `{artist}`   | Artist name                          |
+    /// | `{date}`     | Release date                         |
+    /// | `{track}`    | Track number                         |
+    /// | `{disc}`     | Disc number                          |
+    /// | `{genre}`    | Genre                                |
     ///
     /// **Default**: `{title} / {artist}`
     pub(crate) format: String,
 
     /// Player state icons.
-    ///
-    /// See [icons](#icons).
     pub(crate) icons: Icons,
 
     /// Whether to show the play/pause status icon
@@ -64,8 +73,6 @@ pub struct MusicModule {
     pub(crate) reverse_status_icon: bool,
 
     /// Size to render the icons at, in pixels (image icons only).
-    ///
-    /// **Default** `32`
     pub(crate) icon_size: i32,
 
     /// Size to render the album art image at inside the popup, in pixels.
@@ -74,14 +81,20 @@ pub struct MusicModule {
     pub(crate) cover_image_size: i32,
 
     // -- MPD --
-    /// *[MPD Only]*
+    /// :::note
+    /// MPD only
+    /// :::
+    ///
     /// TCP or Unix socket address of the MPD server.
     /// For TCP, this should include the port number.
     ///
     /// **Default**: `localhost:6600`
     pub(crate) host: String,
 
-    /// *[MPD Only]*
+    /// :::note
+    /// MPD only
+    /// :::
+    ///
     /// Path to root of the MPD server's music directory.
     /// This is required for displaying album art.
     ///
@@ -89,47 +102,37 @@ pub struct MusicModule {
     pub(crate) music_dir: PathBuf,
 
     // -- Common --
-    /// See [truncate options](module-level-options#truncate-mode).
-    ///
-    /// **Default**: `null`
+    /// Controls the truncation options for text displayed on the bar..
     pub(crate) truncate: Option<TruncateMode>,
 
-    /// See [marquee options](module-level-options#marquee-mode).
+    /// Controls the marquee mode for text displayed on the bar.
     #[serde(default)]
     pub(crate) marquee: MarqueeMode,
 
-    /// See [truncate options](module-level-options#truncate-mode).
-    ///
-    /// **Default**: `null`
+    /// Controls the truncation options for the artist name displayed in popup windows.
     pub(crate) truncate_popup_artist: Option<TruncateMode>,
 
-    /// See [marquee options](module-level-options#marquee-mode).
+    /// Controls the marquee mode for the artist name displayed in popup windows.
     #[serde(default)]
     pub(crate) marquee_popup_artist: MarqueeMode,
 
-    /// See [truncate options](module-level-options#truncate-mode).
-    ///
-    /// **Default**: `null`
+    /// Controls the truncation options for the album name displayed in popup windows.
     pub(crate) truncate_popup_album: Option<TruncateMode>,
 
-    /// See [marquee options](module-level-options#marquee-mode).
+    /// Controls the marquee mode for the album name displayed in popup windows.
     #[serde(default)]
     pub(crate) marquee_popup_album: MarqueeMode,
 
-    /// See [truncate options](module-level-options#truncate-mode).
-    ///
-    /// **Default**: `null`
+    /// Controls the truncation options for the song title displayed in popup windows.
     pub(crate) truncate_popup_title: Option<TruncateMode>,
 
-    /// See [marquee options](module-level-options#marquee-mode).
+    /// Controls the marquee mode for the song title displayed in popup windows.
     #[serde(default)]
     pub(crate) marquee_popup_title: MarqueeMode,
 
-    /// See [layout options](module-level-options#layout)
     #[serde(flatten)]
     pub(crate) layout: LayoutConfig,
 
-    /// See [common options](module-level-options#common-options).
     #[serde(flatten)]
     pub common: Option<CommonConfig>,
 }
@@ -161,7 +164,7 @@ impl Default for MusicModule {
 }
 
 #[derive(Debug, Deserialize, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 pub struct Icons {
     /// Icon to display when playing.

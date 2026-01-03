@@ -9,32 +9,24 @@ use crate::dynamic_value::dynamic_string;
 use crate::gtk_helpers::IronbarLabelExt;
 
 #[derive(Debug, Deserialize, Clone, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 pub struct LabelWidget {
-    /// Widget name.
-    ///
-    /// **Default**: `null`
+    /// See [here](/configuration/module-level-options#common-name).
     name: Option<String>,
 
-    /// Widget class name.
-    ///
-    /// **Default**: `null`
+    /// See [here](/configuration/module-level-options#common-class).
     class: Option<String>,
 
     /// Widget text label. Pango markup and embedded scripts are supported.
     ///
     /// This is a [Dynamic String](dynamic-values#dynamic-string).
-    ///
-    /// **Required**
     label: String,
 
-    /// See [layout options](module-level-options#layout)
+    // -- Common --
     #[serde(default, flatten)]
     layout: LayoutConfig,
 
-    /// See [truncate options](module-level-options#truncate-mode).
-    ///
-    /// **Default**: `null`
+    /// The truncation options to use for the label text.
     truncate: Option<TruncateMode>,
 }
 

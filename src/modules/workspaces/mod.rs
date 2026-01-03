@@ -22,9 +22,9 @@ use tracing::{debug, trace, warn};
 
 #[derive(Debug, Deserialize, Default, Clone, Copy, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 pub enum SortOrder {
-    /// Shows workspaces in the order they're added
+    /// Shows workspaces in the order they're added.
     Added,
 
     /// Shows workspaces in the order of their displayed labels,
@@ -50,9 +50,39 @@ pub enum SortOrder {
 
 #[derive(Debug, Deserialize, Clone, PartialEq)]
 #[serde(untagged)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 pub enum Favorites {
+    /// A map of monitor names, where each value is a list of favourites.
+    ///
+    /// # Example
+    ///
+    /// ```corn
+    /// let {
+    ///
+    ///   $map_format = {
+    ///     type = "workspaces"
+    ///     favorites.'DP-1' = ["1" "2" "3"]
+    ///     favorites.'DP-2' = ["4" "5" "6"]
+    ///   }
+    /// } in {
+    ///   start = [ $map_format ]
+    /// }
+    /// ```
     ByMonitor(HashMap<String, Vec<String>>),
+    /// A list of favourites shared across all monitors.
+    ///
+    /// # Example
+    ///
+    /// ```corn
+    /// let {
+    ///   $array_format = {
+    ///     type = "workspaces"
+    ///     favorites = [ "1" "2" "3" ]
+    ///   }
+    /// } in {
+    ///   start = [ $array_format ]
+    /// }
+    /// ```
     Global(Vec<String>),
 }
 
@@ -64,12 +94,36 @@ impl Default for Favorites {
 
 #[derive(Debug, Deserialize, Clone, PartialEq, Eq)]
 #[serde(untagged)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 pub enum Format {
+    /// # All
+    ///
+    /// Format shared by both named and unnamed workspaces.
+    ///
+    /// # Example
+    ///
+    /// ```corn
+    /// { format = "{label}" }
+    /// ```
     String(String),
+    /// # Per Format
+    ///
+    /// Allows setting named and unnamed workspace formats individually.
+    ///
+    /// # Example
+    ///
+    /// ```corn
+    /// {
+    ///   format.named = "{index} {label}"
+    ///   format.unnamed = "{index}"
+    /// }
+    /// ```
     Pair {
+        /// Named workspaces.
         #[serde(default = "default_format")]
         named: String,
+        /// Unnamed workspaces.
+        /// These are usually numerical.
         #[serde(default = "default_format")]
         unnamed: String,
     },
@@ -91,12 +145,12 @@ impl Format {
 }
 
 #[derive(Debug, Deserialize, Clone, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 pub struct WorkspacesModule {
     /// Map of actual workspace names to custom names.
     ///
-    /// Custom names can be [images](images).
+    /// Custom names can be [images](/configuration/images).
     ///
     /// If a workspace is not present in the map,
     /// it will fall back to using its actual name.
@@ -106,25 +160,6 @@ pub struct WorkspacesModule {
     /// Workspaces which should always be shown.
     /// This can either be an array of workspace names,
     /// or a map of monitor names to arrays of workspace names.
-    ///
-    /// **Default**: `{}`
-    ///
-    /// # Example
-    ///
-    /// ```corn
-    /// // array format
-    /// {
-    ///   type = "workspaces"
-    ///   favorites = ["1", "2", "3"]
-    /// }
-    ///
-    /// // map format
-    /// {
-    ///   type = "workspaces"
-    ///   favorites.DP-1 = ["1", "2", "3"]
-    ///   favorites.DP-2 = ["4", "5", "6"]
-    /// }
-    /// ```
     #[serde(default)]
     favorites: Favorites,
 
@@ -132,7 +167,11 @@ pub struct WorkspacesModule {
     ///
     /// This may be useful for scratchpad/special workspaces, for example.
     ///
-    /// **Default**: `[]`
+    /// # Example
+    ///
+    /// ```corn
+    /// { hidden = [ "1" "2" "3" ] }
+    /// ```
     #[serde(default)]
     hidden: Vec<String>,
 
@@ -143,14 +182,6 @@ pub struct WorkspacesModule {
     all_monitors: bool,
 
     /// The method used for sorting workspaces.
-    ///
-    /// - `added` always appends to the end.
-    /// - `label` sorts by displayed value.
-    /// - `name` sorts by workspace name.
-    ///
-    /// **Valid options**: `added`, `label`, `name`.
-    /// <br>
-    /// **Default**: `label`
     #[serde(default)]
     sort: SortOrder,
 
@@ -159,14 +190,18 @@ pub struct WorkspacesModule {
     /// **Default**: `32`
     icon_size: i32,
 
-    /// The format string for named workspaces.
+    /// The format string for displaying workspaces.
     ///
-    /// The following placeholders are supported:
-    /// - `{label}`: The display label (from `name_map` or the workspace name).
-    /// - `{name}`: The actual workspace name.
-    /// - `{index}`: The workspace index.
+    /// Two syntaxes are supported,
+    /// allowing you to control which workspace types the format is applied to if desired.
     ///
-    /// **Default**: `"{label}"`
+    /// The following tokens are supported:
+    ///
+    /// | Token | Description                                      |
+    /// |-------------|--------------------------------------------------|
+    /// | `{label}`   | The display label (from `name_map` or the name). |
+    /// | `{name}`    | The actual workspace name.                       |
+    /// | `{index}`   | The workspace index.                             |
     #[serde(default)]
     format: Format,
 

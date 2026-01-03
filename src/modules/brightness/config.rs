@@ -7,7 +7,7 @@ use crate::{
 };
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum BrightnessDataSource {
     /// Uses D-Bus for keyboard devices.
@@ -91,7 +91,7 @@ impl BrightnessDataSource {
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq, Default)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum BrightnessScaleControl {
     /// Attempts to select the scale for your device based on what your driver reports.
@@ -107,11 +107,16 @@ pub enum BrightnessScaleControl {
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 pub struct BrightnessProfile {
     /// The format string to use for the widget button label.
-    /// For available tokens, see [below](#formatting-tokens).
+    ///
+    /// The following tokens can be used:
+    ///
+    /// | Token          | Description                            |
+    /// |----------------|----------------------------------------|
+    /// | `{percentage}` | The active brightness percentage.      |
     ///
     /// **Default**: `{percentage}%`
     pub(super) format: String,
@@ -167,7 +172,7 @@ impl Default for BrightnessDataSource {
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 pub struct BrightnessModule {
     /// See [profiles](profiles).
@@ -176,33 +181,28 @@ pub struct BrightnessModule {
 
     /// Where to get the brightness data from
     ///
-    /// See [BrightnessDataSource].
+    /// See [`BrightnessDataSource`].
     pub(super) mode: BrightnessDataSource,
 
     /// The method Ironbar should use for translating slider percentages to/from perceived brightness.
     ///
-    /// See [BrightnessScaleControl].
+    /// See [`BrightnessScaleControl`].
     pub(super) scale: BrightnessScaleControl,
 
-    /// A multiplier from to control the speed of smooth scrolling on trackpad.
-    /// Choose a negative number to swap scrolling direction.
-    ///
-    /// **Default**: `1.0`
-    pub(super) smooth_scroll_speed: f32,
-
     // -- Common --
-    /// See [truncate options](module-level-options#truncate-mode).
-    ///
-    /// **Default**: `null`
+    /// The truncation options to use for the label text.
     pub(super) truncate: Option<TruncateMode>,
 
-    /// See [layout options](module-level-options#layout)
     #[serde(default, flatten)]
     pub(super) layout: LayoutConfig,
 
-    /// See [common options](module-level-options#common-options).
     #[serde(flatten)]
     pub common: Option<CommonConfig>,
+
+    // -- Common Overrides --
+    /// A multiplier from to control the speed of smooth scrolling on trackpad.
+    /// Choose a negative number to swap scrolling direction.
+    pub(super) smooth_scroll_speed: f32,
 }
 
 impl Default for BrightnessModule {

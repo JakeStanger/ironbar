@@ -20,24 +20,45 @@ use tracing::trace;
 /// see [here](script).
 /// For information on styling, please see the [styling guide](styling-guide).
 #[derive(Debug, Default, Deserialize, Clone, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 pub struct CommonConfig {
     /// Sets the unique widget name,
-    /// allowing you to target it in CSS using `#name`.
+    /// allowing you to target it over IPC,
+    /// or in CSS using `#name`.
     ///
     /// It is best practise (although not required) to ensure that the value is
     /// globally unique throughout the Ironbar instance
     /// to avoid clashes.
     ///
-    /// **Default**: `null`
+    /// # Example
+    ///
+    /// ```corn
+    /// { type = "clock" name = "my_clock" }
+    /// ```
+    ///
+    /// ```css
+    /// .clock#my_clock {
+    ///   color: red;
+    /// }
+    /// ```
     pub name: Option<String>,
 
     /// Sets one or more CSS classes,
     /// allowing you to target it in CSS using `.class`.
     ///
-    /// Unlike [name](#name), the `class` property is not expected to be unique.
+    /// Unlike [name](#common-name), the `class` property is not expected to be unique.
     ///
-    /// **Default**: `null`
+    /// # Example
+    ///
+    /// ```corn
+    /// { type = "clock" class = "my_clock" }
+    /// ```
+    ///
+    /// ```css
+    /// .clock.my_clock {
+    ///   color: red;
+    /// }
+    /// ```
     pub class: Option<String>,
 
     /// Shows this text on hover.
@@ -45,7 +66,11 @@ pub struct CommonConfig {
     ///
     /// Note that full dynamic string support is not currently supported.
     ///
-    /// **Default**: `null`
+    /// # Example
+    ///
+    /// ```corn
+    /// { type = "clock" tooltip = "Uptime: {{uptime -p | cut -d ' ' -f2-}}" }
+    /// ```
     pub tooltip: Option<String>,
 
     /// Shows the module only if the dynamic boolean evaluates to true.
@@ -53,31 +78,30 @@ pub struct CommonConfig {
     /// This allows for modules to be dynamically shown or hidden
     /// based on custom events.
     ///
-    /// **Default**: `null`
+    /// # Example
+    ///
+    /// ```corn
+    /// {
+    ///     type = "battery"
+    ///     show_if = "ls /sys/class/power_supply/ | grep --quiet '^BAT'"
+    /// }
+    /// ```
     pub show_if: Option<DynamicBool>,
 
     /// The transition animation to use when showing/hiding the widget.
     ///
     /// Note this has no effect if `show_if` is not configured.
-    ///
-    /// **Valid options**: `slide_start`, `slide_end`, `crossfade`, `none`
-    /// <br>
-    /// **Default**: `slide_start`
+    #[cfg_attr(feature = "extras", schemars(extend("default" = "slide_start")))]
     pub transition_type: Option<TransitionType>,
 
     /// The length in milliseconds
     /// of the transition animation to use when showing/hiding the widget.
     ///
     /// Note this has no effect if `show_if` is not configured.
-    ///
-    /// **Default**: `250`
+    #[cfg_attr(feature = "extras", schemars(extend("default" = 250)))]
     pub transition_duration: Option<u32>,
 
-    /// A [script](scripts) to run when the module is left-clicked.
-    ///
-    /// **Supported script types**: `oneshot`.
-    /// <br>
-    /// **Default**: `null`
+    /// A oneshot [script](/dynamic-content/scripts) to run when the module is left-clicked.
     ///
     /// # Example
     ///
@@ -86,23 +110,17 @@ pub struct CommonConfig {
     /// ```
     pub on_click_left: Option<OneshotScriptInput>,
 
-    /// A [script](scripts) to run when the module is right-clicked.
+    /// A oneshot [script](/dynamic-content/scripts) to run when the module is right-clicked.
     ///
-    /// **Supported script types**: `oneshot`.
-    /// <br>
-    /// **Default**: `null`
-    /// /// # Example
+    /// # Example
     ///
     /// ```corn
     /// { on_click_right = "echo 'event' >> log.txt" }
     /// ```
     pub on_click_right: Option<OneshotScriptInput>,
 
-    /// A [script](scripts) to run when the module is middle-clicked.
+    /// A oneshot [script](/dynamic-content/scripts) to run when the module is middle-clicked.
     ///
-    /// **Supported script types**: `oneshot`.
-    /// <br>
-    /// **Default**: `null`
     /// # Example
     ///
     /// ```corn
@@ -110,11 +128,7 @@ pub struct CommonConfig {
     /// ```
     pub on_click_middle: Option<OneshotScriptInput>,
 
-    /// A [script](scripts) to run when the module is double-left-clicked.
-    ///
-    /// **Supported script types**: `oneshot`.
-    /// <br>
-    /// **Default**: `null`
+    /// A oneshot [script](/dynamic-content/scripts) to run when the module is double-left-clicked.
     ///
     /// # Example
     ///
@@ -123,11 +137,7 @@ pub struct CommonConfig {
     /// ```
     pub on_click_left_double: Option<OneshotScriptInput>,
 
-    /// A [script](scripts) to run when the module is double-right-clicked.
-    ///
-    /// **Supported script types**: `oneshot`.
-    /// <br>
-    /// **Default**: `null`
+    /// A oneshot [script](/dynamic-content/scripts) to run when the module is double-right-clicked.
     ///
     /// # Example
     ///
@@ -136,11 +146,7 @@ pub struct CommonConfig {
     /// ```
     pub on_click_right_double: Option<OneshotScriptInput>,
 
-    /// A [script](scripts) to run when the module is double-middle-clicked.
-    ///
-    /// **Supported script types**: `oneshot`.
-    /// <br>
-    /// **Default**: `null`
+    /// A oneshot [script](/dynamic-content/scripts) to run when the module is double-middle-clicked.
     ///
     /// # Example
     ///
@@ -149,11 +155,8 @@ pub struct CommonConfig {
     /// ```
     pub on_click_middle_double: Option<OneshotScriptInput>,
 
-    /// A [script](scripts) to run when the module is scrolled up on.
+    /// A oneshot [script](/dynamic-content/scripts) to run when the module is scrolled up on.
     ///
-    /// **Supported script types**: `oneshot`.
-    /// <br>
-    /// **Default**: `null`
     /// # Example
     ///
     /// ```corn
@@ -161,11 +164,8 @@ pub struct CommonConfig {
     /// ```
     pub on_scroll_up: Option<OneshotScriptInput>,
 
-    /// A [script](scripts) to run when the module is scrolled down on.
+    /// A oneshot [script](/dynamic-content/scripts) to run when the module is scrolled down on.
     ///
-    /// **Supported script types**: `oneshot`.
-    /// <br>
-    /// **Default**: `null`
     /// # Example
     ///
     /// ```corn
@@ -175,15 +175,11 @@ pub struct CommonConfig {
 
     /// A multiplier from `0.0` - `10.0` to control the speed
     /// of smooth scrolling on trackpad.
-    ///
-    /// **Default**: `1.0`
-    pub smooth_scroll_speed: Option<f64>,
+    #[serde(default = "default_smooth_scroll_speed")]
+    pub smooth_scroll_speed: f64,
 
-    /// A [script](scripts) to run when the cursor begins hovering over the module.
+    /// A oneshot [script](/dynamic-content/scripts) to run when the cursor begins hovering over the module.
     ///
-    /// **Supported script types**: `oneshot`.
-    /// <br>
-    /// **Default**: `null`
     /// # Example
     ///
     /// ```corn
@@ -191,11 +187,8 @@ pub struct CommonConfig {
     /// ```
     pub on_mouse_enter: Option<OneshotScriptInput>,
 
-    /// A [script](scripts) to run when the cursor stops hovering over the module.
+    /// A oneshot [script](/dynamic-content/scripts) to run when the cursor stops hovering over the module.
     ///
-    /// **Supported script types**: `oneshot`.
-    /// <br>
-    /// **Default**: `null`
     /// # Example
     ///
     /// ```corn
@@ -208,9 +201,13 @@ pub struct CommonConfig {
     pub disable_popup: bool,
 }
 
+fn default_smooth_scroll_speed() -> f64 {
+    1.0
+}
+
 #[derive(Debug, Deserialize, Clone, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 pub enum TransitionType {
     None,
     Crossfade,
@@ -220,7 +217,7 @@ pub enum TransitionType {
 
 #[derive(Debug, Default, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 pub enum ModuleOrientation {
     #[default]
     #[serde(alias = "h")]
@@ -249,7 +246,7 @@ impl From<ModuleOrientation> for Orientation {
 
 #[derive(Debug, Default, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 pub enum ModuleJustification {
     #[default]
     Left,
@@ -347,7 +344,7 @@ impl CommonConfig {
         let scroll_up_script = self.on_scroll_up.map(Script::new_oneshot);
         let scroll_down_script = self.on_scroll_down.map(Script::new_oneshot);
 
-        let scroll_speed = self.smooth_scroll_speed.unwrap_or(1.0);
+        let scroll_speed = self.smooth_scroll_speed;
         let curr_scroll = Cell::new(0.0);
 
         event_controller.connect_scroll(move |_, _dx, dy| {

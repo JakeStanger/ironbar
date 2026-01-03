@@ -88,7 +88,7 @@ impl State for f64 {}
 ///
 /// `S` = State, `T` = Configuration data.
 #[derive(Debug, Clone, Deserialize, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 pub struct Profiles<S, T>
 where
@@ -101,7 +101,7 @@ where
     /// The profile entry object differs per-module-
     /// check module property documentation to see if they are supported.
     ///
-    /// See [profiles](/guides/profiles) for more information.
+    /// See [profiles](/configuration/profiles) for more information.
     profiles: HashMap<String, ProfileEntry<S, T>>,
 
     /// The default profile.
@@ -109,6 +109,9 @@ where
     default: T,
 
     /// Whether the default profile map should be merged in.
+    /// User-defined profiles will override default profiles of the same name.
+    ///
+    /// Set to `false` to use user-defined profiles only.
     use_default_profiles: bool,
 }
 
@@ -133,13 +136,15 @@ where
 /// which will incorrectly resolve all objects as `Simple`
 /// due to `Default` constraint.
 #[derive(Debug, Clone, Deserialize, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(untagged)]
 pub enum ProfileEntry<S, T>
 where
     S: State,
     T: Default + Clone,
 {
+    /// # Full
+    ///
     /// A full profile object with configuration attached.
     ///
     /// # Example
@@ -148,6 +153,8 @@ where
     /// { profiles.example.format = "hello" }
     /// ```
     Full(Profile<S, T>),
+    /// # Simple
+    ///
     /// A state-matcher only to add styling classes
     /// without any configuration attached.
     ///
@@ -186,15 +193,20 @@ where
 /// This represents the threshold at which it should be activated,
 /// and the configuration associated with it.
 #[derive(Debug, Default, Clone, Deserialize, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 pub struct Profile<S, T>
 where
     S: State,
     T: Default + Clone,
 {
     /// The 'state' value threshold at which this profile should be activated.
-    /// Values *less than or equal to* this will activate it
-    /// (assuming the current value does not fall into a profile below this one).
+    ///
+    /// - In most cases, this is a numerical matcher and values *less than or equal to* this will activate it
+    ///   (assuming the current value does not fall into a profile below this one).
+    /// - In some cases, this may be a string matcher, and values *equal to* this will activate it.
+    /// - Some modules will also offer a 'compound' state allowing matching on multiple values.
+    ///
+    /// Note this key can be omitted when using [shorthand profiles syntax](/configuration/profiles#shorthand-syntax).
     when: S,
 
     /// The configuration data attached to this profile.

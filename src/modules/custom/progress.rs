@@ -13,24 +13,16 @@ use crate::script::{OutputStream, Script, ScriptInput};
 use crate::{build, spawn};
 
 #[derive(Debug, Deserialize, Clone, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 pub struct ProgressWidget {
-    /// Widget name.
-    ///
-    /// **Default**: `null`
+    /// See [here](/configuration/module-level-options#common-name).
     name: Option<String>,
 
-    /// Widget class name.
-    ///
-    /// **Default**: `null`
+    /// See [here](/configuration/module-level-options#common-class).
     class: Option<String>,
 
     /// Orientation of the progress bar.
-    ///
-    /// **Valid options**: `horizontal`, `vertical`, `h`, `v`
-    /// <br />
-    /// **Default**: `horizontal`
     #[serde(default)]
     orientation: ModuleOrientation,
 

@@ -29,9 +29,19 @@ impl State for Box<str> {
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 pub struct PowerProfilesProfile {
+    /// Icon to show alongside the label.
+    /// Supports [image](/configuration/images) icons.
+    ///
+    /// Power Profiles ships with default profiles that set icons for common profiles:
+    ///
+    /// | Profile      | Threshold (==) | Icon |
+    /// |--------------|----------------|------|
+    /// | `power-saver`| `power-saver`  | `` |
+    /// | `balanced`   | `balanced`     | `` |
+    /// | `performance`| `performance`  | `󱐋` |
     icon: Box<str>,
 }
 
@@ -52,24 +62,22 @@ fn default_profiles() -> Profiles<Box<str>, PowerProfilesProfile> {
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 pub struct PowerProfilesModule {
-    /// See [profiles](profiles).
+    /// See [profiles](/configuration/profiles).
     #[serde(flatten)]
     profiles: Profiles<Box<str>, PowerProfilesProfile>,
 
     /// The format string to use for the widget button label.
-    /// For available tokens, see [below](#formatting-tokens).
+    /// The following tokens can be used:
+    ///
+    /// | Token          | Description                            |
+    /// |----------------|----------------------------------------|
+    /// | `{name}`       | Name of the active profile.            |
     ///
     /// **Default**: `{icon}`
     format: String,
-
-    /// The icon to show on the bar widget button.
-    /// Supports [image](images) icons.
-    ///
-    /// **Default**: `Power profile: {name}`
-    tooltip: String,
 
     /// See [layout options](module-level-options#layout)
     #[serde(default, flatten)]
@@ -78,6 +86,11 @@ pub struct PowerProfilesModule {
     /// See [common options](module-level-options#common-options).
     #[serde(flatten)]
     pub common: Option<CommonConfig>,
+
+    // -- Common Overrides --
+    /// The text to show when hovering over the widget button.
+    /// Supports [image](/configuration/images) icons.
+    tooltip: String,
 }
 
 impl Default for PowerProfilesModule {

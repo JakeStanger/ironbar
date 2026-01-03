@@ -128,77 +128,79 @@ pub trait Ip4ConfigDbus {
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[repr(u32)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 pub enum DeviceType {
-    /// unknown device
+    /// An unknown device.
     Unknown = 0,
-    /// a wired ethernet device
+    /// A wired Ethernet device.
     Ethernet = 1,
-    /// an 802.11 Wi-Fi device
+    /// An 802.11 Wi-Fi device.
     Wifi = 2,
     /// not used
+    #[cfg_attr(feature = "extras", schemars(skip))]
     Unused1 = 3,
     /// not used
+    #[cfg_attr(feature = "extras", schemars(skip))]
     Unused2 = 4,
-    /// a Bluetooth device supporting PAN or DUN access protocols
+    /// A Bluetooth device supporting PAN or DUN access protocols.
     Bt = 5,
-    /// an OLPC XO mesh networking device
+    /// An OLPC XO mesh networking device.
     OlpcMesh = 6,
-    /// an 802.16e Mobile WiMAX broadband device
+    /// An 802.16e Mobile WiMAX broadband device.
     Wimax = 7,
-    /// a modem supporting analog telephone, CDMA/EVDO, GSM/UMTS, or LTE network access protocols
+    /// A modem supporting analog telephone, CDMA/EVDO, GSM/UMTS, or LTE network access protocols.
     Modem = 8,
-    /// an IP-over-InfiniBand device
+    /// An IP-over-InfiniBand device.
     Infiniband = 9,
-    /// a bond controller interface
+    /// A bond controller interface.
     Bond = 10,
-    /// an 802.1Q VLAN interface
+    /// An 802.1Q VLAN interface.
     Vlan = 11,
-    /// ADSL modem
+    /// ADSL modem.
     Adsl = 12,
-    /// a bridge controller interface
+    /// A bridge controller interface.
     Bridge = 13,
-    /// generic support for unrecognized device types
+    /// generic support for unrecognized device types.
     Generic = 14,
-    /// a team controller interface
+    /// A team controller interface.
     Team = 15,
-    /// a TUN or TAP interface
+    /// A TUN or TAP interface.
     Tun = 16,
-    /// an IP tunnel interface
+    /// An IP tunnel interface.
     IpTunnel = 17,
-    /// a MACVLAN interface
+    /// A MACVLAN interface.
     Macvlan = 18,
-    /// a VXLAN interface
+    /// A VXLAN interface.
     Vxlan = 19,
-    /// a VETH interface
+    /// A VETH interface.
     Veth = 20,
-    /// a MACsec interface
+    /// A MACsec interface.
     Macsec = 21,
-    /// a dummy interface
+    /// A dummy interface.
     Dummy = 22,
-    /// a PPP interface
+    /// A PPP interface.
     Ppp = 23,
-    /// an Open vSwitch interface
+    /// An Open vSwitch interface.
     OvsInterface = 24,
-    /// an Open vSwitch port
+    /// An Open vSwitch port.
     OvsPort = 25,
-    /// an Open vSwitch bridge
+    /// An Open vSwitch bridge.
     OvsBridge = 26,
-    /// a IEEE 802.15.4 (WPAN) MAC Layer Device
+    /// A IEEE 802.15.4 (WPAN) MAC Layer Device.
     Wpan = 27,
-    /// 6LoWPAN interface
+    /// 6LoWPAN interface.
     SixLowpan = 28,
-    /// a WireGuard interface
+    /// A WireGuard interface.
     Wireguard = 29,
-    /// an 802.11 Wi-Fi P2P device
+    /// An 802.11 Wi-Fi P2P device.
     WifiP2p = 30,
-    /// a VRF (Virtual Routing and Forwarding) interface
+    /// A VRF (Virtual Routing and Forwarding) interface.
     Vrf = 31,
-    /// a loopback interface
+    /// A loopback interface.
     Loopback = 32,
-    /// a HSR/PRP device
+    /// A HSR/PRP device.
     Hsr = 33,
-    /// an IPVLAN device
+    /// An IPVLAN device.
     Ipvlan = 34,
 }
 

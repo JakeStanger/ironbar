@@ -6,10 +6,20 @@ use crate::{
 };
 
 #[derive(Debug, Deserialize, Clone, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 pub struct BluetoothModule {
     /// Format strings for on-bar button.
+    ///
+    /// Available tokens:
+    ///
+    /// | Token                      | Description                                                                                                             |
+    /// | -------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+    /// | `{adapter_status}`         | The current adapter status. The mapping of a status to a string could be defined using `adapter_status` config section. |
+    /// | `{device_alias}`           | The device name or address if name is not available.                                                                    |
+    /// | `{device_status}`          | The current device status. The mapping of a status to a string could be defined using `device_status` config section.   |
+    /// | `{device_battery_percent}` | The device battery percentage.                                                                                          |
+    /// | `{device_address}`         | The device address, e.g `00:11:22:33:FF:EE`.                                                                            |
     pub format: FormatConfig,
 
     /// Popup related configuration.
@@ -22,8 +32,6 @@ pub struct BluetoothModule {
     pub device_status: DeviceStatus,
 
     /// Size to render the icons at, in pixels (image icons only).
-    ///
-    /// **Default** `32`
     pub icon_size: i32,
 
     /// See [common options](module-level-options#common-options).
@@ -44,8 +52,20 @@ impl Default for BluetoothModule {
     }
 }
 
+/// Format strings for each of the bluetooth adapter states.
+///
+/// The following tokens can be used:
+///
+/// | Token                      | Description                                                                                                             |
+/// |----------------------------|-------------------------------------------------------------------------------------------------------------------------|
+/// | `{adapter_status}`         | The current adapter status. The mapping of a status to a string could be defined using `adapter_status` config section. |
+/// | `{device_alias}`           | The device name or address if name is not available.                                                                    |
+/// | `{device_status}`          | The current device status. The mapping of a status to a string could be defined using `device_status` config section.   |
+/// | `{device_battery_percent}` | The device battery percentage.                                                                                          |
+/// | `{device_address}`         | The device address, e.g `00:11:22:33:FF:EE`.                                                                            |
+
 #[derive(Debug, Deserialize, Clone, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 pub struct FormatConfig {
     /// Format string to use for the widget button when bluetooth adapter not found.
@@ -87,15 +107,29 @@ impl Default for FormatConfig {
 }
 
 #[derive(Debug, Deserialize, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
-#[serde(rename_all = "lowercase")]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
 pub enum SizeLimit {
+    /// The maximum number of devices the window can reach before scrolling.
+    ///
+    /// # Example
+    ///
+    /// ```corn
+    /// { devices = 5 }
+    /// ```
     Devices(i32),
+    /// The maximum number of pixels the window can reach before scrolling.
+    ///
+    /// # Example
+    ///
+    /// ```corn
+    /// { pixels = 256 }
+    /// ```
     Pixels(i32),
 }
 
 #[derive(Debug, Deserialize, Clone, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 pub struct PopupConfig {
     /// The maximum height the window can reach before scrolling.
@@ -131,7 +165,7 @@ impl Default for PopupConfig {
 }
 
 #[derive(Debug, Deserialize, Clone, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 pub struct AdapterStatus {
     /// The value of `{adapter_status}` formatting token when adapter is enabling.
@@ -173,7 +207,7 @@ impl Default for AdapterStatus {
 }
 
 #[derive(Debug, Deserialize, Clone, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 pub struct DeviceStatus {
     /// The value of `{device_status}` formatting token when device is connecting.
@@ -187,13 +221,9 @@ pub struct DeviceStatus {
     pub connected: String,
 
     /// The value of `{device_status}` formatting token when device is disconnecting.
-    ///
-    /// **Default**: `"Disconnecting..."`
     pub disconnecting: String,
 
     /// The value of `{device_status}` formatting token when device is disconnected.
-    ///
-    /// **Default**: `"Disconnect"`
     pub disconnected: String,
 }
 
@@ -209,27 +239,19 @@ impl Default for DeviceStatus {
 }
 
 #[derive(Debug, Deserialize, Clone, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 pub struct PopupDeviceConfig {
     /// Format string to use for the header of device box.
-    ///
-    /// **Default**: `"{device_alias}"`
     pub header: String,
 
     /// Format string to use for the header of device box when `{device_battery_percent}` is available.
-    ///
-    /// **Default**: `"{device_alias}"`
     pub header_battery: String,
 
     /// Format string to use for the footer of device box.
-    ///
-    /// **Default**: `"{device_status}"`
     pub footer: String,
 
     /// Format string to use for the footer of device box when `{device_battery_percent}` is available.
-    ///
-    /// **Default**: `"{device_status} • Battery {device_battery_percent}%"`
     pub footer_battery: String,
 }
 

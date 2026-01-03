@@ -7,24 +7,18 @@ use gtk::{ContentFit, Picture};
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize, Clone, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 pub struct ImageWidget {
-    /// Widget name.
-    ///
-    /// **Default**: `null`
+    /// See [here](/configuration/module-level-options#common-name).
     name: Option<String>,
 
-    /// Widget class name.
-    ///
-    /// **Default**: `null`
+    /// See [here](/configuration/module-level-options#common-class).
     class: Option<String>,
 
     /// Image source.
     ///
-    /// This is an [image](image) via [Dynamic String](dynamic-values#dynamic-string).
-    ///
-    /// **Required**
+    /// This is an [image](/configuration/images) via [Dynamic String](/dynamic-content/dynamic-values#dynamic-string).
     src: String,
 
     /// The width/height of the image.
