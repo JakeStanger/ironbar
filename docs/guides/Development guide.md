@@ -761,3 +761,45 @@ pub fn handle_command(command: IronvarCommand) -> Response {
     }
 }
 ```
+
+## Documentation
+
+The documentation for Ironbar is stored in the `docs` folder of the main repo.
+When changes to this repo are pushed, this automatically triggers a CI job on the documentation site repo, 
+rebuilding and redeploying the site.
+
+Each file acts as a template containing the vital information. 
+For module documentation this is structured as follows:
+
+- Frontmatter containing some metadata - more on this below.
+- A note alert regarding compatibility or external dependencies where relevant.
+- A summary of the module.
+- One or more screenshots demonstrating the module.
+- An `## Example` header, containing an example in the [corn](https://cornlang.dev) format. 
+  Other formats are generated from this.
+- A `## Configuration` header, which contains:
+  - A `> Type: [ModuleType]` with the value used for the module's `type` property.
+  - A `%properties%` template block. This is replaced with documentation generated from the module configuration code.
+- A `## Styling` section containing a table of CSS selectors and their descriptions.
+
+The `%properties%` template block will attempt to infer the type name from the documentation file name. 
+It can also optionally include a type name after a `:`, eg `%properties:BarConfig%`.
+
+Type information is generated from the JSON schema, which resides in a public blob container (https://f.ironb.ar/schema.json).
+
+The repository for the project can be found here:
+https://github.com/JakeStanger/ironbar-docs/
+
+### Frontmatter
+
+Every module page must have a frontmatter section, containing the following keys:
+
+| Key   | Description  |
+|---|---|
+| `title`  | The module name. If unset, will calculate automatically.  |
+| `description`  | A brief summary of the module.  |
+| `profies`  | `true` or `false` depending on whether the module supports the profile system.  |
+| `required_protocols`  | Array of Wayland protocol names which the module supports. Leave blank if no protocol requirements (or if it uses a core protocol). |
+| `required_compositors` | Array of compositor names which the module supports. Leave blank if all compositors supported, or if this is covered by protocol support. |
+| `required_services` | Array of system services which must be installed & running for the module to function. Leave unset if no services required. |
+
