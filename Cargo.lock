@@ -2028,6 +2028,7 @@ version = "0.20.0-pre"
 dependencies = [
  "clap",
  "ironbar-macros",
+ "schemars",
  "serde",
  "tracing",
 ]
