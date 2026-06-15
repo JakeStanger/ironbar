@@ -18,7 +18,7 @@ use tracing::trace;
 ///
 /// For information on the Script type, and embedding scripts in strings,
 /// see [here](script).
-/// For information on styling, please see the [styling guide](styling-guide).
+/// For information on styling, please see the [styling guide](/guides/styling-guide).
 #[derive(Debug, Default, Deserialize, Clone, PartialEq)]
 #[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 pub struct CommonConfig {

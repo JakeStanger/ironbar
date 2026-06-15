@@ -42,4 +42,4 @@ Click to toggle inhibit on/off or cycle through preset durations.
 | `.inhibit.off` | Inhibit widget button when inhibition is off |
 | `.inhibit.on`  | Inhibit widget button when inhibition is on  |
 
-For more information on styling, please see the [styling guide](styling-guide).
+For more information on styling, please see the [styling guide](/guides/styling-guide).

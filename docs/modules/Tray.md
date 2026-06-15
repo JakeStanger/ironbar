@@ -39,4 +39,4 @@ Click actions can be one of the following built-in actions, or any custom shell 
 | `.tray .item`        | Tray icon button                   |
 | `.tray .item.urgent` | Tray icon button (needs attention) |
 
-For more information on styling, please see the [styling guide](styling-guide).
+For more information on styling, please see the [styling guide](/guides/styling-guide).
