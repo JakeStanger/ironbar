@@ -75,8 +75,6 @@ pub struct PowerProfilesModule {
     /// | Token          | Description                            |
     /// |----------------|----------------------------------------|
     /// | `{name}`       | Name of the active profile.            |
-    ///
-    /// **Default**: `{icon}`
     format: String,
 
     /// See [layout options](module-level-options#layout)

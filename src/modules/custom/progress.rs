@@ -37,19 +37,13 @@ pub struct ProgressWidget {
     /// Output must be a valid percentage.
     ///
     /// Note that this expects a numeric value between `0`-`max` as output.
-    ///
-    /// **Default**: `null`
     value: Option<ScriptInput>,
 
     /// The maximum progress bar value.
-    ///
-    /// **Default**: `100`
     max: f64,
 
     /// The progress bar length, in pixels.
     /// GTK will automatically determine the size if left blank.
-    ///
-    /// **Default**: `null`
     length: Option<i32>,
 }
 

@@ -177,8 +177,6 @@ pub struct WorkspacesModule {
 
     /// Whether to display workspaces from all monitors.
     /// When false, only shows workspaces on the current monitor.
-    ///
-    /// **Default**: `false`
     all_monitors: bool,
 
     /// The method used for sorting workspaces.
@@ -186,8 +184,6 @@ pub struct WorkspacesModule {
     sort: SortOrder,
 
     /// The size to render icons at (image icons only).
-    ///
-    /// **Default**: `32`
     icon_size: i32,
 
     /// The format string for displaying workspaces.

@@ -23,8 +23,6 @@ pub struct ImageWidget {
 
     /// The width/height of the image.
     /// Aspect ratio is preserved.
-    ///
-    /// **Default**: `32`
     size: i32,
 }
 

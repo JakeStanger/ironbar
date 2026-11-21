@@ -69,28 +69,18 @@ impl Default for BluetoothModule {
 #[serde(default)]
 pub struct FormatConfig {
     /// Format string to use for the widget button when bluetooth adapter not found.
-    ///
-    /// **Default**: `""`
     pub not_found: String,
 
     /// Format string to use for the widget button when bluetooth adapter is disabled.
-    ///
-    /// **Default**: `" Off"`
     pub disabled: String,
 
     /// Format string to use for the widget button when bluetooth adapter is enabled but no devices are connected.
-    ///
-    /// **Default**: `" On"`
     pub enabled: String,
 
     /// Format string to use for the widget button when bluetooth adapter is enabled and a device is connected.
-    ///
-    /// **Default**: `" {device_alias}"`
     pub connected: String,
 
     /// Format string to use for the widget button when bluetooth adapter is enabled, a device is connected and `{device_battery_percent}` is available.
-    ///
-    /// **Default**: `" {device_alias} • {device_battery_percent}%"`
     pub connected_battery: String,
 }
 
@@ -135,18 +125,12 @@ pub struct PopupConfig {
     /// The maximum height the window can reach before scrolling.
     /// Specify either as `pixels` or `devices`.
     /// Leave blank to allow the popup to grow indefinitely.
-    ///
-    /// **Default**: `Some(SizeLimit::Pixel(330))`
     pub max_height: Option<SizeLimit>,
 
     /// Format string to use for the header of popup window.
-    ///
-    /// **Default**: `" Enable Bluetooth"`
     pub header: String,
 
     /// Format string to use for the message that is displayed when the adapter is not found or disabled.
-    ///
-    /// **Default**: `"{adapter_status}"`
     pub disabled: String,
 
     /// Device box related configuration
@@ -169,28 +153,18 @@ impl Default for PopupConfig {
 #[serde(default)]
 pub struct AdapterStatus {
     /// The value of `{adapter_status}` formatting token when adapter is enabling.
-    ///
-    /// **Default**: `"Enabling Bluetooth..."`
     pub enabling: String,
 
     /// The value of `{adapter_status}` formatting token when adapter is enabled.
-    ///
-    /// **Default**: `"Bluetooth enabled"`
     pub enabled: String,
 
     /// The value of `{adapter_status}` formatting token when adapter is disabling.
-    ///
-    /// **Default**: `"Disabling Bluetooth..."`
     pub disabling: String,
 
     /// The value of `{adapter_status}` formatting token when adapter is disabled.
-    ///
-    /// **Default**: `"Bluetooth disabled"`
     pub disabled: String,
 
     /// The value of `{adapter_status}` formatting token when adapter not found.
-    ///
-    /// **Default**: `"No Bluetooth adapters found"`
     pub not_found: String,
 }
 
@@ -211,13 +185,9 @@ impl Default for AdapterStatus {
 #[serde(default)]
 pub struct DeviceStatus {
     /// The value of `{device_status}` formatting token when device is connecting.
-    ///
-    /// **Default**: `"Connecting..."`
     pub connecting: String,
 
     /// The value of `{device_status}` formatting token when device is connected.
-    ///
-    /// **Default**: `"Connected"`
     pub connected: String,
 
     /// The value of `{device_status}` formatting token when device is disconnecting.

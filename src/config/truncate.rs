@@ -62,10 +62,6 @@ pub enum TruncateMode {
     /// ```corn
     /// { truncate = "start" }
     /// ```
-    ///
-    /// **Valid options**: `start`, `middle`, `end`
-    /// <br>
-    /// **Default**: `end`
     Auto(EllipsizeMode),
 
     /// # Length
@@ -86,9 +82,6 @@ pub enum TruncateMode {
     /// ```
     Length {
         /// The location to truncate text from and place the ellipsis.
-        /// **Valid options**: `start`, `middle`, `end`
-        /// <br>
-        /// **Default**: `null`
         mode: EllipsizeMode,
 
         /// The fixed width (in characters) of the widget.
@@ -97,16 +90,12 @@ pub enum TruncateMode {
         /// if it would have otherwise been smaller.
         ///
         /// Leave unset to let GTK automatically handle.
-        ///
-        /// **Default**: `null`
         length: Option<i32>,
 
         /// The maximum number of characters to show
         /// before truncating.
         ///
         /// Leave unset to let GTK automatically handle.
-        ///
-        /// **Default**: `null`
         max_length: Option<i32>,
     },
 }

@@ -630,8 +630,6 @@ pub struct Config {
     ///     icon_overrides.zen = "icon:firefox"
     /// }
     /// ```
-    ///
-    /// **Default**: `{}`
     pub icon_overrides: HashMap<String, String>,
 
     /// The time in milliseconds to wait for a double-click.

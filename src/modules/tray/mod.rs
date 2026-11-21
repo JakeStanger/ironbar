@@ -151,13 +151,9 @@ impl Default for TrayClickAction {
 pub struct TrayModule {
     /// Requests that icons from the theme be used over the item-provided item.
     /// Most items only provide one or the other so this will have no effect in most circumstances.
-    ///
-    /// **Default**: `true`
     prefer_theme_icons: bool,
 
     /// Size in pixels to display the tray icons as.
-    ///
-    /// **Default**: `16`
     icon_size: u32,
 
     /// The direction in which to pack tray icons.
@@ -186,8 +182,6 @@ pub struct TrayModule {
     ///   - KeePassXC: `KeePassXC`
     ///   - Steam: `steam`
     ///   - Tidal: `tidal-hifi_status_icon_1`
-    ///
-    /// **Default**: icons are pre append when received by the bar.
     icon_order: Vec<String>,
 
     /// See [common options](module-level-options#common-options).

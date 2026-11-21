@@ -28,24 +28,16 @@ pub struct ClipboardModule {
 
     /// The size to render the icon at.
     /// Note this only applies to image-type icons.
-    ///
-    /// **Default**: `32`
     icon_size: i32,
 
     /// The maximum number of items to keep in the history,
     /// and to show in the popup.
-    ///
-    /// **Default**: `10`
     max_items: usize,
 
     /// The maximum width to render copied images at.
-    ///
-    /// **Default**: `256.0`
     image_max_width: f64,
 
     /// The maximum height to render copied images at.
-    ///
-    /// **Default**: `64.0`
     image_max_height: f64,
 
     /// Text to show in the popup when there are no items in the history.

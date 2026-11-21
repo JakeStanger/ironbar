@@ -16,12 +16,8 @@ use tracing::{debug, trace};
 #[serde(default)]
 pub struct FocusedModule {
     /// Whether to show icon on the bar.
-    ///
-    /// **Default**: `true`
     show_icon: bool,
     /// Whether to show app name on the bar.
-    ///
-    /// **Default**: `true`
     show_title: bool,
 
     /// The size in pixels to render the icons at.

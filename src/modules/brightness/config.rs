@@ -15,8 +15,6 @@ pub enum BrightnessDataSource {
     /// You can check for the path `/org/freedesktop/UPower/KbdBacklight/<device>`.
     ///
     /// Note: this only works for keyboards, not for screen brightness.
-    ///
-    /// **Default**: `None`
     Keyboard { path: Option<Box<str>> },
     /// Uses the login1 D-Bus and fs for reading.
     /// This works for keyboard and screen brightness setting.
@@ -26,14 +24,10 @@ pub enum BrightnessDataSource {
     Systemd {
         /// The subsystem to read the data from, e.g. `backlight` or `leds`.
         /// Subsystem refers to the directory within `/sys/class/`.
-        ///
-        /// **Default**: `backlight`
         subsystem: Box<str>,
 
         /// The name of the resource, see `/sys/class/<subsystem>` for available resources.
         /// If empty, Ironbar will try to resolve it via a hardcoded list of common resources
-        ///
-        /// **Default**: `None`
         name: Option<Box<str>>,
     },
 }
@@ -117,14 +111,10 @@ pub struct BrightnessProfile {
     /// | Token          | Description                            |
     /// |----------------|----------------------------------------|
     /// | `{percentage}` | The active brightness percentage.      |
-    ///
-    /// **Default**: `{percentage}%`
     pub(super) format: String,
 
     /// The icon to show on the bar widget button.
     /// Supports [image](images) icons.
-    ///
-    /// **Default**: null
     pub(super) icon_label: Option<String>,
 }
 

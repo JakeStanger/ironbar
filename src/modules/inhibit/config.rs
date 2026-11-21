@@ -38,10 +38,6 @@ pub struct InhibitModule {
     pub(super) on_click_right: Option<InhibitCommand>,
 
     /// Command to execute on middle click.
-    ///
-    /// **Valid options**: `toggle`, `cycle`
-    /// <br>
-    /// **Default**: `null`
     pub(super) on_click_middle: Option<InhibitCommand>,
 
     /// Format string when inhibit is active.
@@ -52,16 +48,12 @@ pub struct InhibitModule {
     /// | Token        | Description       |
     /// |--------------|-------------------|
     /// | `{duration}` | Current duration. |
-    ///
-    /// **Default**: `"☕ {duration}"`
     pub(super) format_on: String,
 
     /// Format string when inhibit is inactive.
     /// `{duration}` token shows selected duration.
     ///
     /// See [format_on](#format_on) for available tokens.
-    ///
-    /// **Default**: `"💤 {duration}"`
     pub(super) format_off: String,
 
     /// See [layout options](module-level-options#layout).

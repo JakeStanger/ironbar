@@ -42,9 +42,6 @@ pub struct BoxWidget {
     class: Option<String>,
 
     /// Whether child widgets should be horizontally or vertically added.
-    ///
-    /// **Valid options**: `horizontal`, `vertical`, `h`, `v`
-    /// **Default**: `horizontal`
     orientation: Option<ModuleOrientation>,
 
     /// Horizontal alignment of the box relative to its parent.
