@@ -1,7 +1,7 @@
 use super::{CustomWidget, CustomWidgetContext};
 use crate::build;
 use crate::config::default;
-use crate::dynamic_value::dynamic_string;
+use crate::dynamic_value::DynamicString;
 use gtk::prelude::*;
 use gtk::{ContentFit, Picture};
 use serde::Deserialize;
@@ -18,8 +18,8 @@ pub struct ImageWidget {
 
     /// Image source.
     ///
-    /// This is an [image](/configuration/images) via [Dynamic String](/dynamic-content/dynamic-values#dynamic-string).
-    src: String,
+    /// This is an [image](/configuration/images).
+    src: DynamicString,
 
     /// The width/height of the image.
     /// Aspect ratio is preserved.
@@ -31,7 +31,7 @@ impl Default for ImageWidget {
         Self {
             name: None,
             class: None,
-            src: String::new(),
+            src: DynamicString::default(),
             size: default::IconSize::Normal as i32,
         }
     }
@@ -44,7 +44,7 @@ impl CustomWidget for ImageWidget {
         let gtk_image = build!(self, Self::Widget);
         gtk_image.set_content_fit(ContentFit::ScaleDown);
 
-        dynamic_string(&self.src, &gtk_image, move |gtk_image, src| {
+        self.src.subscribe(&gtk_image, move |gtk_image, src| {
             let gtk_image = gtk_image.clone();
             let image_provider = context.image_provider.clone();
             glib::spawn_future_local(async move {
