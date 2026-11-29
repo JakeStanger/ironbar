@@ -61,7 +61,7 @@ impl VariableManager {
         !key.is_empty()
             && key
                 .chars()
-                .all(|char| char.is_alphanumeric() || char == '_' || char == '-')
+                .all(|char| char.is_ascii_alphanumeric() || char == '_' || char == '-')
     }
 
     pub fn has_key(&self, key: &str) -> bool {
