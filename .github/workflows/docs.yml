@@ -1,0 +1,14 @@
+name: Docs
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [ "master" ]
+    paths: [ "docs/**", "src/**", "Cargo.*" ]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate Docs
+    uses: JakeStanger/ironbar-docs/.github/workflows/validate.yml@validate-ci
