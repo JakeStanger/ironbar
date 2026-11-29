@@ -279,6 +279,7 @@ impl ModuleConfig {
 
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", schemars(untagged))]
 pub enum MonitorConfig {
     /// # Single
     ///
