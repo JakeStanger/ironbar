@@ -4,11 +4,17 @@ on:
   pull_request:
     branches: [ "master" ]
     paths: [ "docs/**", "src/**", "Cargo.*" ]
-
-permissions:
-  contents: read
+    # closed for removing preview
+    types: [ opened, synchronize, reopened, closed ]
 
 jobs:
   validate:
-    name: Validate Docs
-    uses: JakeStanger/ironbar-docs/.github/workflows/validate.yml@validate-ci
+    name: Validate docs
+    uses: JakeStanger/ironbar-docs/.github/workflows/validate.yml@master
+
+    permissions:
+      contents: read
+      pull-requests: write
+
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

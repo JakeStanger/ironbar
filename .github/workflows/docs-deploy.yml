@@ -1,0 +1,39 @@
+name: Deploy docs
+
+# Runs the `deploy.yml` in the `ironbar-docs` repo.
+#
+# Requires the `DOCS_DISPATCH_TOKEN` secret: a fine-grained token
+# for JakeStanger/ironbar-docs with read and write access to actions
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "master" ]
+    paths: [ "docs/**" ]
+  workflow_run:
+    workflows: [ "Publish Schema" ]
+    types: [ completed ]
+
+permissions: {}
+
+jobs:
+  dispatch:
+    name: Trigger docs deploy
+    # do not run on forks
+    if: >-
+      github.repository == 'JakeStanger/ironbar'
+      && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run deploy workflow
+        env:
+          GH_TOKEN: ${{ secrets.DOCS_DISPATCH_TOKEN }}
+          # the commit or tag which caused the rebuild, for the deploy run's summary
+          SOURCE_REF: ${{ github.event.workflow_run.head_branch || github.ref_name }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          gh workflow run deploy.yml \
+            --repo JakeStanger/ironbar-docs \
+            --ref master \
+            -f "ironbar-ref=$SOURCE_REF" \
+            -f "ironbar-sha=$SOURCE_SHA"
