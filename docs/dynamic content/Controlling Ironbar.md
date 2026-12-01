@@ -1,4 +1,5 @@
-Ironbar includes a simple [IPC](ipc) server which can be used to control it programmatically at runtime.
+Ironbar includes a simple IPC server which can be used to control it programmatically at runtime.
+The IPC definitions can be found [here](/dynamic-content/ipc).
 
 It also includes a Command Line Interface, which can be used for interacting with the IPC server.
 The CLI is auto-generated from the IPC definition, so always includes all commands.
@@ -18,13 +19,13 @@ The CLI supports plaintext and JSON output. Plaintext will:
 Example:
 
 ```shell
-$ ironbar var set subject world
+$ ironbar var set foo hello
 ok
 
-$ ironbar var get subject
-world
-
 $ ironbar var get foo
+hello
+
+$ ironbar var get bar
 error
 Variable not found
 ```

@@ -22,7 +22,7 @@ Ironbar's own API can be accessed via the `ironbar` global.
 > [!NOTE]
 > GTK bindings are provided by [LGI](https://github.com/lgi-devs/lgi),
 > which must be installed for LuaJIT.
-> See [compiling](compiling) for information.
+> See [compiling](/guides/compiling) for information.
 
 > [!WARNING]
 > Access to the GTK API provides absolutely no handrails, no guarantees, 

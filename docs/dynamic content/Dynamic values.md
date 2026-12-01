@@ -1,7 +1,7 @@
 In some configuration locations, Ironbar supports dynamic values, 
 meaning you can inject content into the bar from an external source.
 
-Currently two dynamic content sources are supported - [scripts](scripts) (via shorthand syntax) and [ironvars](ironvars).
+Currently two dynamic content sources are supported - [scripts](/dynamic-content/scripts) (via shorthand syntax) and [ironvars](/dynamic-content/ironvars).
 
 ## Dynamic String
 
@@ -13,8 +13,8 @@ Dynamic strings can contain any mixture of static string elements, scripts and v
 
 **Example:**
 
-```toml
-label = "{{cat greeting.txt}}, #subject"
+```corn
+{ label = "{{cat greeting.txt}}, #subject" }
 ```
 
 Scripts can be used to represent information which is quick to fetch,
@@ -22,16 +22,16 @@ while ironvars are better suited to data that is more complex/expensive to fetch
 
 An example script might be to display system uptime, or a pending update count:
 
-```toml
-label = "Uptime: {{uptime -p | cut -d ' ' -f2-}}"
+```corn
+{ label = "Uptime: {{uptime -p | cut -d ' ' -f2-}}" }
 ```
 
 Variables tend to come in more for externally controlled data.
-You might for example have a [script and module](weather) that fetches the weather,
+You might for example have a [script and module](/examples/custom/weather) that fetches the weather,
 and wish to display the data:
 
-```
-label = "Weather: #weather_cond | #weather_temp"
+```corn
+{ label = "Weather: #weather_cond | #weather_temp" }
 ```
 
 ## Dynamic Boolean
