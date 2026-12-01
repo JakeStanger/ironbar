@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   pull_request:
     branches: [ "master" ]
-    paths: [ "docs/**", "src/**", "Cargo.*" ]
+    paths: [ "docs/**", "**/*.rs", "Cargo.*" ]
     # closed for removing preview
     types: [ opened, synchronize, reopened, closed ]
 
