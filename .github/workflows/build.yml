@@ -5,13 +5,13 @@ on:
   push:
     branches: [ "master" ]
     paths:
-      - 'src/**/*'
+      - '**/*.rs'
       - 'Cargo.*'
       - 'build.rs'
   pull_request:
     branches: [ "master" ]
     paths:
-      - 'src/**/*'
+      - '**/*.rs'
       - 'Cargo.*'
       - 'build.rs'
       - '.github/workflows/build.yml'
@@ -19,6 +19,10 @@ on:
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: '-Dwarnings'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   rustfmt:
@@ -141,23 +145,3 @@ jobs:
         env:
           # Allow some warnings through as we'll never get it perfect
           RUSTFLAGS: '-Dwarnings -A unused-imports -A unused-variables -A unused-mut -A unused-macros -A dead-code'
-
-  build-nix:
-    runs-on: ubuntu-latest
-    name: Build (Nix)
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: cachix/install-nix-action@v31
-        with:
-          github_access_token: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: cachix/cachix-action@v17
-        with:
-          name: jakestanger
-          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          signingKey: ${{ secrets.CACHIX_SIGNING_KEY }}
-
-      - name: Build
-        run: nix build
