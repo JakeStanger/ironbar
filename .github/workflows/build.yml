@@ -4,17 +4,32 @@ on:
   workflow_dispatch:
   push:
     branches: [ "master" ]
-    paths:
-      - 'src/**/*'
-      - 'Cargo.*'
-      - 'build.rs'
+    # whitelist everything & exclude as needed
+    paths: &paths
+      - '**'
+      - '.cargo/**'
+      - '!docs/**'
+      - '!**/*.md'
+      - 'README.md'
+      - 'docs/dynamic content/**'
+      # Nix has its own workflow
+      - '!nix/**'
+      - '!*.nix'
+      - '!flake.lock'
+      # Only this workflow's own CI files
+      - '!.github/**'
+      - '.github/workflows/build.yml'
+      - '.github/scripts/check-features.sh'
+      - '!.idea/**'
+      - '!scripts/**'
+      - '!Dockerfile'
+      - '!LICENSE'
+      - '!ironbar.service'
+      - '!.envrc'
+      - '!.gitignore'
   pull_request:
     branches: [ "master" ]
-    paths:
-      - 'src/**/*'
-      - 'Cargo.*'
-      - 'build.rs'
-      - '.github/workflows/build.yml'
+    paths: *paths
 
 env:
   CARGO_TERM_COLOR: always

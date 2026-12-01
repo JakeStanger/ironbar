@@ -3,7 +3,23 @@ on:
   workflow_dispatch:
   pull_request:
     branches: [ "master" ]
-    paths: [ "docs/**", "src/**", "Cargo.*" ]
+    paths:
+      - '**'
+      - '.cargo/**'
+      # Nix has its own workflow
+      - '!nix/**'
+      - '!*.nix'
+      - '!flake.lock'
+      # Only this workflow's own CI files
+      - '!.github/**'
+      - '.github/workflows/docs.yml'
+      - '!.idea/**'
+      - '!scripts/**'
+      - '!Dockerfile'
+      - '!LICENSE'
+      - '!ironbar.service'
+      - '!.envrc'
+      - '!.gitignore'
     # closed for removing preview
     types: [ opened, synchronize, reopened, closed ]
 
