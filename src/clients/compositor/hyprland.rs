@@ -19,10 +19,7 @@ use serde::Deserialize;
 #[cfg(feature = "workspaces+hyprland")]
 use std::io::{Read, Write};
 #[cfg(feature = "workspaces+hyprland")]
-use std::{
-    collections::{HashMap, HashSet},
-    os::unix::net::UnixStream,
-};
+use std::{collections::HashMap, os::unix::net::UnixStream};
 use tokio::sync::broadcast::{Receiver, Sender, channel};
 use tracing::{debug, error, info, warn};
 
@@ -411,7 +408,6 @@ impl Client {
         name: &str,
         active: Option<&Workspace>,
     ) -> color_eyre::Result<Option<Workspace>> {
-
         let workspace = get_normalized_workspaces()?.into_iter().find_map(|w| {
             if w.name == name {
                 let vis = Visibility::from((&w, active.map(|w| w.name.as_ref()), &|w| {
@@ -588,7 +584,7 @@ fn normalize_workspace_ids(data: &mut serde_json::Value) -> color_eyre::Result<(
     // Missing Ids
     let mut next_id = -1;
 
-    for workspace in workspaces.into_iter() {
+    for workspace in workspaces.iter_mut() {
         if workspace.get("id").is_some() {
             continue;
         }
