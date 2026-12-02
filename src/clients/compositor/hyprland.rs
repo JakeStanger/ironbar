@@ -5,9 +5,11 @@ use super::{KeyboardLayoutClient, KeyboardLayoutUpdate};
 use super::{Visibility, Workspace};
 use crate::channels::SyncSenderExt;
 use crate::{arc_mut, lock, spawn_blocking};
+#[cfg(feature = "workspaces+hyprland")]
+use color_eyre::Report;
 use hyprland::Result;
 use hyprland::ctl::switch_xkb_layout;
-use hyprland::data::{Devices, Workspace as HWorkspace, Workspaces};
+use hyprland::data::{Devices, Workspace as HWorkspace};
 use hyprland::dispatch::{Dispatch, DispatchType, WorkspaceIdentifierWithSpecial};
 use hyprland::event_listener::EventListener;
 use hyprland::prelude::*;
@@ -17,7 +19,7 @@ use serde::Deserialize;
 #[cfg(feature = "workspaces+hyprland")]
 use std::io::{Read, Write};
 #[cfg(feature = "workspaces+hyprland")]
-use std::os::unix::net::UnixStream;
+use std::{collections::HashMap, os::unix::net::UnixStream};
 use tokio::sync::broadcast::{Receiver, Sender, channel};
 use tracing::{debug, error, info, warn};
 
@@ -402,8 +404,11 @@ impl Client {
 
     /// Gets a workspace by name from the server, given the active workspace if known.
     #[cfg(feature = "workspaces+hyprland")]
-    fn get_workspace(name: &str, active: Option<&Workspace>) -> Result<Option<Workspace>> {
-        let workspace = Workspaces::get()?.into_iter().find_map(|w| {
+    fn get_workspace(
+        name: &str,
+        active: Option<&Workspace>,
+    ) -> color_eyre::Result<Option<Workspace>> {
+        let workspace = get_normalized_workspaces()?.into_iter().find_map(|w| {
             if w.name == name {
                 let vis = Visibility::from((&w, active.map(|w| w.name.as_ref()), &|w| {
                     create_is_visible()(w)
@@ -447,7 +452,7 @@ impl super::WorkspaceClient for Client {
         let active_id = HWorkspace::get_active().ok().map(|active| active.name);
         let is_visible = create_is_visible();
 
-        match Workspaces::get() {
+        match get_normalized_workspaces() {
             Ok(workspaces) => {
                 let workspaces = workspaces
                     .into_iter()
@@ -557,6 +562,66 @@ fn get_hyprland_config_provider() -> std::result::Result<String, Box<dyn std::er
     stream.read_to_string(&mut response)?;
 
     Ok(serde_json::from_str::<HyprlandStatus>(&response)?.config_provider)
+}
+
+#[cfg(feature = "workspaces+hyprland")]
+fn normalize_workspace_ids(data: &mut serde_json::Value) -> color_eyre::Result<()> {
+    let workspaces = data
+        .as_array_mut()
+        .ok_or_else(|| Report::msg("Expected workspace array"))?;
+    let mut ids: HashMap<String, i32> = HashMap::new();
+    for workspace in workspaces.iter() {
+        if let Some(id) = workspace.get("id") {
+            let id = i32::try_from(id.as_i64().ok_or_else(|| Report::msg("Invalid ID"))?)?;
+            let address = workspace["address"]
+                .as_str()
+                .map(String::from)
+                .unwrap_or_else(|| id.to_string());
+
+            ids.insert(address, id);
+        }
+    }
+    // Missing Ids
+    let mut next_id = -1;
+
+    for workspace in workspaces.iter_mut() {
+        if workspace.get("id").is_some() {
+            continue;
+        }
+
+        let address = workspace["address"]
+            .as_str()
+            .ok_or_else(|| Report::msg("Missing address"))?;
+
+        while ids.values().any(|&id| id == next_id) {
+            next_id -= 1;
+        }
+
+        ids.insert(address.to_owned(), next_id);
+        workspace["id"] = serde_json::json!(next_id);
+
+        next_id -= 1;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "workspaces+hyprland")]
+fn get_normalized_workspaces() -> color_eyre::Result<Vec<HWorkspace>> {
+    let runtime_dir = std::env::var("XDG_RUNTIME_DIR")?;
+    let instance = std::env::var("HYPRLAND_INSTANCE_SIGNATURE")?;
+    let socket_path = format!("{runtime_dir}/hypr/{instance}/.socket.sock");
+
+    let mut stream = UnixStream::connect(socket_path)?;
+    stream.write_all(b"j/workspaces")?;
+
+    let mut response = String::new();
+    stream.read_to_string(&mut response)?;
+
+    let mut data: serde_json::Value = serde_json::from_str(&response)?;
+
+    normalize_workspace_ids(&mut data)?;
+
+    Ok(serde_json::from_value(data)?)
 }
 
 fn get_workspace_name(name: WorkspaceType) -> String {
