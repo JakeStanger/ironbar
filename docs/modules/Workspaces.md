@@ -46,6 +46,7 @@ Shows all current workspaces. Clicking a workspace changes focus to it.
 | `.workspaces .item.visible`    | Workspace button (workspace visible, including focused) |
 | `.workspaces .item.urgent`     | Workspace button (workspace contains urgent window)     |
 | `.workspaces .item.inactive`   | Workspace button (favourite, not currently open)        |
+| `.workspaces .item.notempty`   | Workspace button (workspace contains windows)           |
 | `.workspaces .item .icon`      | Workspace button icon (any type)                        |
 | `.workspaces .item .text-icon` | Workspace button icon (textual only)                    |
 | `.workspaces .item .image`     | Workspace button icon (image only)                      |
