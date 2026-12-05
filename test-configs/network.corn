@@ -1,0 +1,16 @@
+{
+  end = [
+    { type = "network" }
+    {
+      type = "network"
+      format = "{ifname} {ipaddr}/{cidr} {gwaddr} {essid} {signal_strength}% {signal_dbm} dBm {frequency} MHz"
+    }
+    { type = "network" interface_type = "wired" format = "{ifname}" }
+    { type = "network" interface_type = "wifi" format = "{essid} {signal_strength}%" }
+    { type = "network" format = "{ifname} {bandwidth_down} / {bandwidth_up} Mb/s" }
+    { type = "network" format = "{ifname} {ipaddr6}/{cidr6} via {gwaddr6}" }
+    { type = "network" interface = "wl*" format = "{ifname}" }
+    // A missing interface shows the offline icon.
+    { type = "network" interface = "does-not-exist" }
+  ]
+}
