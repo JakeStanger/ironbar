@@ -81,6 +81,7 @@ default = [
     "label",
     "menu",
     "music+all",
+    "network",
     "network_manager",
     "notifications",
     "power_profiles",
@@ -153,6 +154,8 @@ music = []
 "music+all" = ["music", "music+mpris", "music+mpd"]
 "music+mpris" = ["music", "mpris"]
 "music+mpd" = ["music", "mpd-utils"]
+
+network = ["dep:rtnetlink", "dep:wl-nl80211", "dep:futures-util", "dep:glob"]
 
 network_manager = ["futures-lite", "zbus"]
 
@@ -240,6 +243,12 @@ evdev-rs = { version = "0.6.3", optional = true }
 # music
 mpd-utils = { version = "0.2.2", optional = true }
 mpris = { version = "2.1.0", optional = true }
+
+# network
+rtnetlink = { version = "0.24.0", optional = true }
+wl-nl80211 = { version = "0.9.0", optional = true }
+futures-util = { version = "0.3.32", optional = true }
+glob = { version = "0.3.3", optional = true }
 
 # sys_info
 sysinfo = { version = "0.40.1", optional = true }

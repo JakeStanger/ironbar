@@ -118,6 +118,7 @@ jobs:
           - music+all
           - music+mpris
           - music+mpd
+          - network
           - network_manager
           - notifications
           - sys_info

@@ -52,6 +52,8 @@ pub mod launcher;
 pub mod menu;
 #[cfg(feature = "music")]
 pub mod music;
+#[cfg(feature = "network")]
+pub mod network;
 #[cfg(feature = "network_manager")]
 pub mod networkmanager;
 #[cfg(feature = "notifications")]
