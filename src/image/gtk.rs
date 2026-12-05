@@ -131,6 +131,7 @@ impl Deref for IconButton {
     feature = "menu",
     feature = "music",
     feature = "workspaces",
+    feature = "network",
     feature = "network_manager",
     feature = "power_profiles"
 ))]
@@ -151,6 +152,7 @@ pub struct IconLabel {
     feature = "menu",
     feature = "music",
     feature = "workspaces",
+    feature = "network",
     feature = "network_manager",
     feature = "power_profiles",
 ))]
@@ -244,6 +246,7 @@ impl IconLabel {
     feature = "menu",
     feature = "music",
     feature = "workspaces",
+    feature = "network",
     feature = "network_manager",
     feature = "power_profiles",
 ))]
