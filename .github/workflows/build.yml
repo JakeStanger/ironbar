@@ -43,6 +43,7 @@ jobs:
   rustfmt:
     runs-on: ubuntu-latest
     name: 'Formatting'
+    if: ${{ github.event_name != 'push' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -54,6 +55,7 @@ jobs:
     runs-on: ubuntu-latest
     container: ghcr.io/jakestanger/ironbar-build:master
     name: 'Clippy (Base features)'
+    if: ${{ github.event_name != 'push' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -71,6 +73,7 @@ jobs:
     runs-on: ubuntu-latest
     container: ghcr.io/jakestanger/ironbar-build:master
     name: 'Clippy (All features)'
+    if: ${{ github.event_name != 'push' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -103,6 +106,7 @@ jobs:
     name: 'Feature flags (${{ matrix.shard }}/${{ strategy.job-total }})'
     runs-on: ubuntu-latest
     container: ghcr.io/jakestanger/ironbar-build:master
+    if: ${{ github.event_name != 'push' }}
 
     strategy:
       fail-fast: false
