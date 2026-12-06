@@ -9,7 +9,8 @@
     feature = "music",
     feature = "notifications",
     feature = "workspaces",
-    feature = "network_manager"
+    feature = "network_manager",
+    feature = "power_profiles"
 ))]
 mod gtk;
 mod provider;
@@ -25,7 +26,8 @@ mod provider;
     feature = "music",
     feature = "notifications",
     feature = "workspaces",
-    feature = "network_manager"
+    feature = "network_manager",
+    feature = "power_profiles"
 ))]
 pub use self::gtk::*;
 pub use provider::Provider;
