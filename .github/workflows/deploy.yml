@@ -46,11 +46,6 @@ jobs:
     steps:
       - uses: actions/checkout@v3
 
-      - uses: actions-rs/toolchain@v1
-        with:
-          toolchain: stable
-          override: true
-
       - name: Publish crate
         uses: katyo/publish-crates@v1
         with:
