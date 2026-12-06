@@ -28,11 +28,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  validate:
-    name: Validate docs
-    uses: JakeStanger/ironbar-docs/.github/workflows/validate.yml@master
+  preview:
+    name: Preview docs
+    uses: JakeStanger/ironbar-docs/.github/workflows/preview.yml@master
 
     permissions:
+      actions: read
       contents: read
       pull-requests: write
 
