@@ -1,10 +1,17 @@
 name: Build
 
+# Builds and tests on pull requests and pushes to `master`.
+# Pushes to `master` and release tags also publish the schema for the docs site.
+# Lints and feature flag checks only run on pull requests: see `lint.yml` and `features.yml`.
+
 on:
   workflow_dispatch:
   push:
     branches: [ "master" ]
-    # whitelist everything & exclude as needed
+    # Releases publish a versioned schema. Path filters do not apply to tags.
+    tags: [ "v[0-9]+.[0-9]+.[0-9]+" ]
+    # Everything that affects the Rust build.
+    # Keep the same across `build.yml`, `lint.yml` and `features.yml`.
     paths: &paths
       - '**'
       - '.cargo/**'
@@ -19,7 +26,6 @@ on:
       # Only this workflow's own CI files
       - '!.github/**'
       - '.github/workflows/build.yml'
-      - '.github/scripts/check-features.sh'
       - '!.idea/**'
       - '!scripts/**'
       - '!Dockerfile'
@@ -40,32 +46,6 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  rustfmt:
-    runs-on: ubuntu-latest
-    name: 'Formatting'
-    if: ${{ github.event_name != 'push' }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Check formatting
-        run: cargo fmt --check --all
-
-
-  clippy-all:
-    runs-on: ubuntu-latest
-    container: ghcr.io/jakestanger/ironbar-build:master
-    name: 'Clippy (All features)'
-    if: ${{ github.event_name != 'push' }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: Swatinem/rust-cache@v2
-        name: Cache dependencies
-
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets --all-features
-
-
   build:
     name: 'Build & Test'
     runs-on: ubuntu-latest
@@ -83,103 +63,54 @@ jobs:
       - name: Run tests
         run: cargo test --workspace
 
+      # Runs on every build so a broken schema is caught on the PR
+      - name: Print schemas
+        run: |
+          mkdir -p schema
+          target/debug/ironbard --print-schema > schema/schema.json
+          target/debug/ironbard --print-ipc-schema > schema/schema-ipc.json
 
-  feature-checks:
-    name: "Feature flags (${{ matrix.shard }}/${{ strategy.job-total }})${{ matrix.shard == 1 && ' + Clippy (base features)' || '' }}"
-    runs-on: ubuntu-latest
-    container: ghcr.io/jakestanger/ironbar-build:master
-    if: ${{ github.event_name != 'push' }}
-
-    env:
-      # Allow unused warnings through as we'll never get it perfect in a reduced-feature build
-      RUSTFLAGS: '-Dwarnings -A unused-imports -A unused-variables -A unused-mut -A unused-macros -A dead-code'
-
-    strategy:
-      fail-fast: false
-      matrix:
-        # Each shard checks every feature in its slice of `cargo hack --each-feature`.
-        # Change the number of shards by editing this list.
-        shard: [ 1, 2, 3 ]
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-hack
-
-      - uses: Swatinem/rust-cache@v2
-        name: Cache dependencies
-        with:
-          key: features-${{ matrix.shard }}-of-${{ strategy.job-total }}
-          # A failing feature should not leave the whole shard uncached for the next run
-          cache-on-failure: true
-
-      - name: Check features
-        id: features
-        run: .github/scripts/check-features.sh ${{ matrix.shard }}/${{ strategy.job-total }}
-
-      # Runs in shard 1 because it checks `config+json` with the same RUSTFLAGS
-      - name: Clippy (base features)
-        if: ${{ !cancelled() && matrix.shard == 1 && steps.features.outcome != 'skipped' }}
-        run: cargo clippy --workspace --no-default-features --features config+json
-
-      - name: Upload failures
-        if: failure()
+      - name: Upload schemas
         uses: actions/upload-artifact@v4
         with:
-          name: feature-results-${{ matrix.shard }}
-          path: feature-results/
-          retention-days: 7
+          name: ironbar-schema
+          path: schema/
+          retention-days: 1
 
 
-  # Turns the failed features from all shards into a matrix,
-  # so that each one shows up as its own failed check on the PR.
-  feature-failures:
-    name: 'Collect failed features'
-    needs: feature-checks
-    if: ${{ failure() && needs.feature-checks.result == 'failure' }}
+  # Publishes the schemas from `build` for the docs site.
+  # `master` updates `schema.json`, release tags add `schema-<tag>.json`.
+  # `docs-deploy.yml` redeploys the site once this workflow succeeds.
+  publish-schema:
+    name: 'Publish schema'
+    needs: build
+    if: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
-    outputs:
-      features: ${{ steps.list.outputs.features }}
+
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: feature-results-*
-          path: results
+          name: ironbar-schema
+          path: schema
 
-      - id: list
-        run: |
-          features=$(cat results/*/failed.txt 2>/dev/null | jq -Rnc '[inputs | select(length > 0)]')
-          echo "features=${features:-[]}" >> "$GITHUB_OUTPUT"
-          echo "Failed features: ${features:-[]}"
-
-
-  feature-failed:
-    name: 'Feature flag failed (${{ matrix.feature }})'
-    needs: feature-failures
-    if: ${{ !cancelled() && needs.feature-failures.result == 'success' && needs.feature-failures.outputs.features != '[]' }}
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        feature: ${{ fromJSON(needs.feature-failures.outputs.features) }}
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: feature-results-*
-          path: results
-          merge-multiple: true
-
-      - name: Show errors
+      - name: Upload schemas to bucket
         env:
-          FEATURE: ${{ matrix.feature }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
         run: |
-          log="results/logs/${FEATURE}.log"
-          cat "$log"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            suffix="-${GITHUB_REF_NAME}"
+          else
+            suffix=""
+          fi
 
-          # Surface the first compiler errors on the check itself
-          summary=$(sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -E -A6 '^error(\[|:)' | head -n 40 | sed -e 's/%/%25/g' | sed -e ':a;N;$!ba;s/\n/%0A/g')
-          if [ "$FEATURE" = '(none)' ]; then cmd='cargo check --no-default-features'; else cmd="cargo check --no-default-features --features $FEATURE"; fi
-          echo "::error title=${cmd}::${summary:-See job log}"
-          exit 1
+          for name in schema schema-ipc; do
+            curl --fail-with-body -sS \
+              --user "${R2_ACCESS_KEY_ID}:${R2_SECRET_ACCESS_KEY}" \
+              --aws-sigv4 "aws:amz:auto:s3" \
+              -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
+              -H "Content-Type: application/json" \
+              -T "schema/${name}.json" \
+              "https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com/ironbar/${name}${suffix}.json"
+          done

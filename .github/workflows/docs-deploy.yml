@@ -15,7 +15,8 @@ on:
     branches: [ "master" ]
     paths: [ "docs/**" ]
   workflow_run:
-    workflows: [ "Publish Schema", "Docs" ]
+    # `Build` publishes the schema on pushes to `master` and release tags
+    workflows: [ "Build", "Docs" ]
     types: [ completed ]
 
 permissions: {}
@@ -26,8 +27,11 @@ jobs:
     # do not run on forks - those are handled separately below
     if: >-
       github.repository == 'JakeStanger/ironbar'
-      && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
-      && github.event.workflow_run.name != 'Docs'
+      && (github.event_name != 'workflow_run' || (
+        github.event.workflow_run.name == 'Build'
+        && github.event.workflow_run.event == 'push'
+        && github.event.workflow_run.conclusion == 'success'
+      ))
     runs-on: ubuntu-latest
 
     steps:
@@ -48,6 +52,7 @@ jobs:
     name: Find fork pull request
     if: >-
       github.repository == 'JakeStanger/ironbar'
+      && github.event.workflow_run.name == 'Docs'
       && github.event.workflow_run.event == 'pull_request'
       && github.event.workflow_run.conclusion == 'success'
       && github.event.workflow_run.head_repository.full_name != github.repository

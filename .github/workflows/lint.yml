@@ -1,0 +1,64 @@
+name: Lint
+
+# Formatting and Clippy with all features, on pull requests.
+# Clippy with base features runs in `features.yml`, where it shares a cache.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [ "master" ]
+    # Everything that affects the Rust build.
+    # Keep the same across `build.yml`, `lint.yml` and `features.yml`.
+    paths:
+      - '**'
+      - '.cargo/**'
+      - '!docs/**'
+      - '!**/*.md'
+      - 'README.md'
+      - 'docs/dynamic content/**'
+      # Nix has its own workflow
+      - '!nix/**'
+      - '!*.nix'
+      - '!flake.lock'
+      # Only this workflow's own CI files
+      - '!.github/**'
+      - '.github/workflows/lint.yml'
+      - '!.idea/**'
+      - '!scripts/**'
+      - '!Dockerfile'
+      - '!LICENSE'
+      - '!ironbar.service'
+      - '!.envrc'
+      - '!.gitignore'
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: '-Dwarnings'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rustfmt:
+    runs-on: ubuntu-latest
+    name: 'Formatting'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check formatting
+        run: cargo fmt --check --all
+
+
+  clippy-all:
+    runs-on: ubuntu-latest
+    container: ghcr.io/jakestanger/ironbar-build:master
+    name: 'Clippy (all features)'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: Swatinem/rust-cache@v2
+        name: Cache dependencies
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --all-features
