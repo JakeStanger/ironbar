@@ -9,7 +9,7 @@ jobs:
     permissions:
       pull-requests: write
 
-    if: github.event.pull_request.draft == false
+    if: github.event.pull_request.draft == false && github.actor != 'dependabot[bot]'
     steps:
       - run: |
           gh pr edit "$NUMBER" --add-label "Z:Review Required"
