@@ -532,6 +532,14 @@ fn find_monitor_for_output(output: &OutputInfo) -> Option<Monitor> {
     let display = get_display();
     let monitors = display.monitors();
 
+    // quick hack for broadway web backend
+    if env::var("GDK_BACKEND")
+        .map(|val| val == "broadway")
+        .unwrap_or_default()
+    {
+        return monitors.item(0).and_downcast::<Monitor>();
+    }
+
     let monitor_desc = &output.description.clone().unwrap_or_default();
 
     for i in 0..monitors.n_items() {
