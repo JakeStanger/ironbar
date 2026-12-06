@@ -1,67 +1,51 @@
 name: Build
 
+# Builds and tests on pull requests and pushes to `master`.
+# Pushes to `master` and release tags also publish the schema for the docs site.
+# Lints and feature flag checks only run on pull requests: see `lint.yml` and `features.yml`.
+
 on:
   workflow_dispatch:
   push:
     branches: [ "master" ]
-    paths:
-      - 'src/**/*'
-      - 'Cargo.*'
-      - 'build.rs'
+    # Releases publish a versioned schema. Path filters do not apply to tags.
+    tags: [ "v[0-9]+.[0-9]+.[0-9]+" ]
+    # Everything that affects the Rust build.
+    # Keep the same across `build.yml`, `lint.yml` and `features.yml`.
+    paths: &paths
+      - '**'
+      - '.cargo/**'
+      - '!docs/**'
+      - '!**/*.md'
+      - 'README.md'
+      - 'docs/dynamic content/**'
+      # Nix has its own workflow
+      - '!nix/**'
+      - '!*.nix'
+      - '!flake.lock'
+      # Only this workflow's own CI files
+      - '!.github/**'
+      - '.github/workflows/build.yml'
+      - '!.idea/**'
+      - '!scripts/**'
+      - '!Dockerfile'
+      - '!LICENSE'
+      - '!ironbar.service'
+      - '!.envrc'
+      - '!.gitignore'
   pull_request:
     branches: [ "master" ]
-    paths:
-      - 'src/**/*'
-      - 'Cargo.*'
-      - 'build.rs'
-      - '.github/workflows/build.yml'
+    paths: *paths
 
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: '-Dwarnings'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  rustfmt:
-    runs-on: ubuntu-latest
-    name: 'Formatting'
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Check formatting
-        run: cargo fmt --check --all
-
-
-  clippy-base:
-    runs-on: ubuntu-latest
-    container: ghcr.io/jakestanger/ironbar-build:master
-    name: 'Clippy (Base features)'
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: Swatinem/rust-cache@v2
-        name: Cache dependencies
-
-      - name: Clippy
-        run: cargo clippy --workspace --no-default-features --features config+json
-        env:
-          # Allow some warnings through as we'll never get it perfect in a zero-feature situation
-          RUSTFLAGS: '-Dwarnings -A unused-imports -A unused-variables -A unused-mut -A unused-macros -A dead-code'
-
-
-  clippy-all:
-    runs-on: ubuntu-latest
-    container: ghcr.io/jakestanger/ironbar-build:master
-    name: 'Clippy (All features)'
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: Swatinem/rust-cache@v2
-        name: Cache dependencies
-
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets --all-features
-
-
   build:
     name: 'Build & Test'
     runs-on: ubuntu-latest
@@ -79,85 +63,54 @@ jobs:
       - name: Run tests
         run: cargo test --workspace
 
+      # Runs on every build so a broken schema is caught on the PR
+      - name: Print schemas
+        run: |
+          mkdir -p schema
+          target/debug/ironbard --print-schema > schema/schema.json
+          target/debug/ironbard --print-ipc-schema > schema/schema-ipc.json
 
-  feature-checks:
-    name: 'Check feature flag'
+      - name: Upload schemas
+        uses: actions/upload-artifact@v4
+        with:
+          name: ironbar-schema
+          path: schema/
+          retention-days: 1
+
+
+  # Publishes the schemas from `build` for the docs site.
+  # `master` updates `schema.json`, release tags add `schema-<tag>.json`.
+  # `docs-deploy.yml` redeploys the site once this workflow succeeds.
+  publish-schema:
+    name: 'Publish schema'
+    needs: build
+    if: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
-    container: ghcr.io/jakestanger/ironbar-build:master
-
-    strategy:
-      fail-fast: false
-      matrix:
-        feature:
-          - http
-          - ipc
-          - inhibit
-          - cli
-          - config+all
-          - config+json
-          - config+yaml
-          - config+toml
-          - config+corn
-          - lua
-          - battery
-          - bindmode+all
-          - bindmode+sway
-          - bindmode+hyprland
-          - bluetooth
-          - cairo
-          - clipboard
-          - clock
-          - custom
-          - focused
-          - keyboard+all
-          - keyboard+sway
-          - keyboard+hyprland
-          - label
-          - launcher
-          - menu
-          - music+all
-          - music+mpris
-          - music+mpd
-          - network_manager
-          - notifications
-          - sys_info
-          - script
-          - tray
-          - volume
-          - workspaces+all
-          - workspaces+sway
-          - workspaces+hyprland
-          - workspaces+niri
-          - extras
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ironbar-schema
+          path: schema
 
-      - uses: Swatinem/rust-cache@v2
-        name: Cache dependencies
-
-      - name: Check
-        run: cargo check --no-default-features --features ${{ matrix.feature }}
+      - name: Upload schemas to bucket
         env:
-          # Allow some warnings through as we'll never get it perfect
-          RUSTFLAGS: '-Dwarnings -A unused-imports -A unused-variables -A unused-mut -A unused-macros -A dead-code'
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            suffix="-${GITHUB_REF_NAME}"
+          else
+            suffix=""
+          fi
 
-  build-nix:
-    runs-on: ubuntu-latest
-    name: Build (Nix)
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: cachix/install-nix-action@v31
-        with:
-          github_access_token: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: cachix/cachix-action@v17
-        with:
-          name: jakestanger
-          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          signingKey: ${{ secrets.CACHIX_SIGNING_KEY }}
-
-      - name: Build
-        run: nix build
+          for name in schema schema-ipc; do
+            curl --fail-with-body -sS \
+              --user "${R2_ACCESS_KEY_ID}:${R2_SECRET_ACCESS_KEY}" \
+              --aws-sigv4 "aws:amz:auto:s3" \
+              -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
+              -H "Content-Type: application/json" \
+              -T "schema/${name}.json" \
+              "https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com/ironbar/${name}${suffix}.json"
+          done

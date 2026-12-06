@@ -4,6 +4,10 @@ name: Deploy docs
 #
 # Requires the `DOCS_DISPATCH_TOKEN` secret: a fine-grained token
 # for JakeStanger/ironbar-docs with read and write access to actions
+#
+# Also deploys docs previews for pull requests from forks.
+# Their `Docs` runs build the site but get no secrets,
+# so the preview is deployed from here once that run finishes.
 
 on:
   workflow_dispatch:
@@ -11,7 +15,8 @@ on:
     branches: [ "master" ]
     paths: [ "docs/**" ]
   workflow_run:
-    workflows: [ "Publish Schema" ]
+    # `Build` publishes the schema on pushes to `master` and release tags
+    workflows: [ "Build", "Docs" ]
     types: [ completed ]
 
 permissions: {}
@@ -19,11 +24,16 @@ permissions: {}
 jobs:
   dispatch:
     name: Trigger docs deploy
-    # do not run on forks
+    # do not run on forks - those are handled separately below
     if: >-
       github.repository == 'JakeStanger/ironbar'
-      && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+      && (github.event_name != 'workflow_run' || (
+        github.event.workflow_run.name == 'Build'
+        && github.event.workflow_run.event == 'push'
+        && github.event.workflow_run.conclusion == 'success'
+      ))
     runs-on: ubuntu-latest
+
     steps:
       - name: Run deploy workflow
         env:
@@ -37,3 +47,49 @@ jobs:
             --ref master \
             -f "ironbar-ref=$SOURCE_REF" \
             -f "ironbar-sha=$SOURCE_SHA"
+
+  fork-pr:
+    name: Find fork pull request
+    if: >-
+      github.repository == 'JakeStanger/ironbar'
+      && github.event.workflow_run.name == 'Docs'
+      && github.event.workflow_run.event == 'pull_request'
+      && github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.head_repository.full_name != github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      number: ${{ steps.pr.outputs.number }}
+      closed: ${{ steps.pr.outputs.closed }}
+
+    steps:
+      # `workflow_run.pull_requests` is empty for forks,
+      # so look the pull request up by its head
+      - id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ github.event.workflow_run.head_repository.owner.login }}:${{ github.event.workflow_run.head_branch }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f state=all -f head="$HEAD" \
+            --jq 'map(select(.head.sha == env.SHA))[0] // empty | "number=\(.number)\nclosed=\(.state == "closed")"' \
+            >> "$GITHUB_OUTPUT"
+
+
+  fork-preview:
+    name: Docs preview
+    needs: fork-pr
+    if: needs.fork-pr.outputs.number
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+
+    uses: JakeStanger/ironbar-docs/.github/workflows/preview.yml@master
+    with:
+      site-run-id: ${{ format('{0}', github.event.workflow_run.id) }}
+      pr-number: ${{ fromJSON(needs.fork-pr.outputs.number) }}
+      pr-closed: ${{ needs.fork-pr.outputs.closed == 'true' }}
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

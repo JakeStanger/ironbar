@@ -136,6 +136,7 @@ cargo build --release --no-default-features \
 | battery              | Enables the `battery` module.                                                                                        |
 | bindmode             | Enables the `bindmode` module.                                                                                       |
 | bluetooth            | Enables the `bluetooth` module.                                                                                      |
+| brightness           | Enables the `brightness` module.                                                                                     |
 | cairo                | Enables the `cairo` module                                                                                           |
 | clipboard            | Enables the `clipboard` module.                                                                                      |
 | clock                | Enables the `clock` module.                                                                                          |
@@ -153,6 +154,7 @@ cargo build --release --no-default-features \
 | music+mpd            | Enables the `music` module with MPD support.                                                                         |
 | network_manager      | Enables the `network_manager` module.                                                                                |
 | notifications        | Enables the `notiications` module.                                                                                   |
+| power_profiles       | Enables the `power_profiles` module.                                                                                 |
 | sys_info             | Enables the `sys_info` module.                                                                                       |
 | script               | Enables the `script` module.                                                                                         |
 | tray                 | Enables the `tray` module.                                                                                           |
