@@ -100,63 +100,93 @@ jobs:
 
 
   feature-checks:
-    name: 'Check feature flag'
+    name: 'Feature flags (${{ matrix.shard }}/${{ strategy.job-total }})'
     runs-on: ubuntu-latest
     container: ghcr.io/jakestanger/ironbar-build:master
 
     strategy:
       fail-fast: false
       matrix:
-        feature:
-          - http
-          - ipc
-          - inhibit
-          - cli
-          - config+all
-          - config+json
-          - config+yaml
-          - config+toml
-          - config+corn
-          - lua
-          - battery
-          - bindmode+all
-          - bindmode+sway
-          - bindmode+hyprland
-          - bluetooth
-          - cairo
-          - clipboard
-          - clock
-          - custom
-          - focused
-          - keyboard+all
-          - keyboard+sway
-          - keyboard+hyprland
-          - label
-          - launcher
-          - menu
-          - music+all
-          - music+mpris
-          - music+mpd
-          - network_manager
-          - notifications
-          - sys_info
-          - script
-          - tray
-          - volume
-          - workspaces+all
-          - workspaces+sway
-          - workspaces+hyprland
-          - workspaces+niri
-          - extras
+        # Each shard checks every feature in its slice of `cargo hack --each-feature`.
+        # Change the number of shards by editing this list.
+        shard: [ 1, 2, 3 ]
 
     steps:
       - uses: actions/checkout@v4
 
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-hack
+
       - uses: Swatinem/rust-cache@v2
         name: Cache dependencies
+        with:
+          key: features-${{ matrix.shard }}-of-${{ strategy.job-total }}
+          # A failing feature should not leave the whole shard uncached for the next run
+          cache-on-failure: true
 
-      - name: Check
-        run: cargo check --no-default-features --features ${{ matrix.feature }}
+      - name: Check features
+        run: .github/scripts/check-features.sh ${{ matrix.shard }}/${{ strategy.job-total }}
         env:
           # Allow some warnings through as we'll never get it perfect
           RUSTFLAGS: '-Dwarnings -A unused-imports -A unused-variables -A unused-mut -A unused-macros -A dead-code'
+
+      - name: Upload failures
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: feature-results-${{ matrix.shard }}
+          path: feature-results/
+          retention-days: 7
+
+
+  # Turns the failed features from all shards into a matrix,
+  # so that each one shows up as its own failed check on the PR.
+  feature-failures:
+    name: 'Collect failed features'
+    needs: feature-checks
+    if: ${{ failure() && needs.feature-checks.result == 'failure' }}
+    runs-on: ubuntu-latest
+    outputs:
+      features: ${{ steps.list.outputs.features }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: feature-results-*
+          path: results
+
+      - id: list
+        run: |
+          features=$(cat results/*/failed.txt 2>/dev/null | jq -Rnc '[inputs | select(length > 0)]')
+          echo "features=${features:-[]}" >> "$GITHUB_OUTPUT"
+          echo "Failed features: ${features:-[]}"
+
+
+  feature-failed:
+    name: 'Feature flag failed (${{ matrix.feature }})'
+    needs: feature-failures
+    if: ${{ !cancelled() && needs.feature-failures.result == 'success' && needs.feature-failures.outputs.features != '[]' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        feature: ${{ fromJSON(needs.feature-failures.outputs.features) }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: feature-results-*
+          path: results
+          merge-multiple: true
+
+      - name: Show errors
+        env:
+          FEATURE: ${{ matrix.feature }}
+        run: |
+          log="results/logs/${FEATURE}.log"
+          cat "$log"
+
+          # Surface the first compiler errors on the check itself
+          summary=$(sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -E -A6 '^error(\[|:)' | head -n 40 | sed -e 's/%/%25/g' | sed -e ':a;N;$!ba;s/\n/%0A/g')
+          if [ "$FEATURE" = '(none)' ]; then cmd='cargo check --no-default-features'; else cmd="cargo check --no-default-features --features $FEATURE"; fi
+          echo "::error title=${cmd}::${summary:-See job log}"
+          exit 1
