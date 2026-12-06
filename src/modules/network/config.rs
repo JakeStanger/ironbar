@@ -5,40 +5,51 @@ use serde::Deserialize;
 #[derive(Debug, Deserialize, Clone, PartialEq)]
 #[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
-pub struct NetworkModule {
-    /// The name of the interface to show, or a glob pattern such as `wl*` or `enp[0-9]s0`.
+pub struct NetworkInterfaceDynamicModule {
+    /// See [network_interface_fixed](/modules/network-interface-fixed#configuration).
+    pub icon_size: i32,
+
+    /// See [network_interface_fixed](/modules/network-interface-fixed#configuration).
+    pub show_icon: bool,
+
+    /// See [network_interface_fixed](/modules/network-interface-fixed#configuration).
+    pub show_label: bool,
+
+    /// See [network_interface_fixed](/modules/network-interface-fixed#configuration).
+    pub format: String,
+
+    /// See [network_interface_fixed](/modules/network-interface-fixed#configuration).
+    pub tooltip_format: Option<String>,
+
+    /// See [layout options](module-level-options#layout).
+    #[serde(flatten)]
+    pub layout: LayoutConfig,
+
+    /// See [profiles](/configuration/profiles).
+    #[serde(flatten)]
+    pub profiles: Profiles<ProfileState, NetworkProfile>,
+
+    /// See [common options](module-level-options#common-options).
+    #[serde(flatten)]
+    pub common: Option<CommonConfig>,
+}
+
+/// Shows a single interface, selected by name.
+#[derive(Debug, Deserialize, Clone, PartialEq)]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
+#[serde(default)]
+pub struct NetworkInterfaceFixedModule {
+    /// The exact name of the interface to show, such as `wlan0`.
+    /// This is required.
     ///
-    /// If more than a single interface matches, or `interface` is unset,
-    /// the interface is selected automatically.
-    /// Automatic selection picks with preference in the following order:
-    /// 1. the lowest-metric IPv4 default route,
-    /// 2. the one with the lowest-metric IPv6 default route,
-    /// 3. a hardware interface over a virtual one (such as a bridge or a VPN),
-    /// 4. the one with the best connection state,
-    /// 5. the first by name.
-    ///
-    /// Only the main routing table counts,
-    /// so a VPN that routes all traffic through a table of its own (such as wg-quick)
-    /// doesn't count as having a default route.
-    /// Loopback cannot be selected automatically.
+    /// While the interface doesn't exist, profiles see the type `none`.
     ///
     /// # Example
     ///
     /// ```corn
-    /// { interface = "wl*" }
+    /// { interface = "wlan0" }
     /// ```
     pub interface: Option<String>,
-
-    /// Limits selection to interfaces of this type.
-    ///
-    /// See [here](#interface-types) for the available types.
-    ///
-    /// # Example
-    ///
-    /// ```corn
-    /// { interface_type = "wifi" }
-    /// ```
-    pub interface_type: Option<InterfaceType>,
 
     /// The size to render the icon at, in pixels.
     pub icon_size: i32,
@@ -96,11 +107,9 @@ pub struct NetworkModule {
 
 pub(super) const DEFAULT_TOOLTIP_FORMAT: &str = "{ifname}\n{ipaddr}\n{essid}";
 
-impl Default for NetworkModule {
+impl Default for NetworkInterfaceDynamicModule {
     fn default() -> Self {
         Self {
-            interface: None,
-            interface_type: None,
             icon_size: default::IconSize::Small as i32,
             show_icon: true,
             show_label: true,
@@ -113,9 +122,35 @@ impl Default for NetworkModule {
     }
 }
 
-#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
+impl Default for NetworkInterfaceFixedModule {
+    fn default() -> Self {
+        let NetworkInterfaceDynamicModule {
+            icon_size,
+            show_icon,
+            show_label,
+            format,
+            tooltip_format,
+            layout,
+            profiles,
+            common,
+        } = NetworkInterfaceDynamicModule::default();
+
+        Self {
+            interface: None,
+            icon_size,
+            show_icon,
+            show_label,
+            format,
+            tooltip_format,
+            layout,
+            profiles,
+            common,
+        }
+    }
+}
+
+/// The type of an interface, as profiles see it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InterfaceType {
     /// Ethernet interfaces, including virtual ones such as bridges, bonds, VLANs, and veth pairs.
     Wired,

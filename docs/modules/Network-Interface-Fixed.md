@@ -1,17 +1,15 @@
 ---
-title: Network
-description: Displays the state of a single network interface, read directly from the kernel.
+title: Network Interface (Fixed)
+description: Displays the state of a single, fixed network interface, read directly from the kernel.
 profiles: true
 ---
 
-Displays the state of a single network interface, such as WiFi signal strength,
+Displays the state of a single network interface, selected by name, such as WiFi signal strength,
 connection status, or its address.
 It reads this information directly from the kernel, so it works with any network stack.
 
-Of the interfaces that `interface` and `interface_type` allow, it shows the one with the lowest-metric default route.
-It prefers a hardware interface over a virtual one (such as a Docker bridge or a VPN),
-even when only the virtual one is connected.
-To show wifi and wired connections separately, add two instances of the module, each with its own `interface_type`.
+To show whichever interface currently carries traffic, use the [network_interface_dynamic](/modules/network-interface-dynamic) module instead.
+To show several interfaces, add one instance per interface.
 
 ## Example
 
@@ -19,8 +17,8 @@ To show wifi and wired connections separately, add two instances of the module, 
 {
   end = [
     {
-      type = "network"
-      interface_type = "wifi"
+      type = "network_interface_fixed"
+      interface = "wlan0"
       format = "{essid}"
       tooltip_format = "{ifname}\n{ipaddr}"
       profiles = {
@@ -36,7 +34,7 @@ To show wifi and wired connections separately, add two instances of the module, 
 
 ## Configuration
 
-> Type: `network`
+> Type: `network_interface_fixed`
 
 %properties%
 
@@ -56,13 +54,20 @@ The displayed megabits are SI (1,000,000 bits) like link speeds.
 
 ### Interface types
 
-`interface_type` takes one of the types below.
-Profiles match on the same types, and on the connection state of the interface within that type.
-An interface is `acquiring` once it has a carrier,
-and `connected` once it also has an IPv4 address or a global IPv6 address.
-When no interface matches the configuration, profiles see the type `none`.
+Profiles match on the type of the interface, and on its connection state within that type.
 
-%properties:InterfaceType%
+| Type       | Interfaces                                                                        |
+|------------|-----------------------------------------------------------------------------------|
+| `wired`    | Ethernet interfaces, including virtual ones such as bridges, bonds, VLANs, and veth pairs. |
+| `wifi`     | Wireless interfaces.                                                              |
+| `cellular` | Mobile broadband interfaces.                                                      |
+| `vpn`      | WireGuard, TUN, and TAP interfaces.                                               |
+| `unknown`  | Any other interface, such as loopback.                                            |
+| `none`     | No interface: it doesn't exist, or for `network_interface_dynamic`, none is selected. |
+
+An interface is `disconnected` while it is down or has no carrier,
+`acquiring` once it has a carrier,
+and `connected` once it also has an IPv4 address or a global IPv6 address.
 
 ### Default profiles
 
@@ -152,11 +157,11 @@ When no interface matches the configuration, profiles see the type `none`.
 
 ## Styling
 
-| Selector                  | Description                                                     |
-|---------------------------|-----------------------------------------------------------------|
-| `.network`                | Network widget container.                                       |
-| `.network.profile-<name>` | Network widget container, while `<name>` is the active profile. |
-| `.network .icon`          | Network widget icon.                                            |
-| `.network .label`         | Network widget label.                                           |
+| Selector                                  | Description                                                     |
+|-------------------------------------------|-----------------------------------------------------------------|
+| `.network_interface_fixed`                | Widget container.                                               |
+| `.network_interface_fixed.profile-<name>` | Widget container, while `<name>` is the active profile.         |
+| `.network_interface_fixed .icon`          | Widget icon.                                                    |
+| `.network_interface_fixed .label`         | Widget label.                                                   |
 
 For more information on styling, please see the [styling guide](/guides/styling-guide).
