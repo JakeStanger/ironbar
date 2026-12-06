@@ -51,24 +51,6 @@ jobs:
         run: cargo fmt --check --all
 
 
-  clippy-base:
-    runs-on: ubuntu-latest
-    container: ghcr.io/jakestanger/ironbar-build:master
-    name: 'Clippy (Base features)'
-    if: ${{ github.event_name != 'push' }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: Swatinem/rust-cache@v2
-        name: Cache dependencies
-
-      - name: Clippy
-        run: cargo clippy --workspace --no-default-features --features config+json
-        env:
-          # Allow some warnings through as we'll never get it perfect in a zero-feature situation
-          RUSTFLAGS: '-Dwarnings -A unused-imports -A unused-variables -A unused-mut -A unused-macros -A dead-code'
-
-
   clippy-all:
     runs-on: ubuntu-latest
     container: ghcr.io/jakestanger/ironbar-build:master
@@ -103,10 +85,14 @@ jobs:
 
 
   feature-checks:
-    name: 'Feature flags (${{ matrix.shard }}/${{ strategy.job-total }})'
+    name: "Feature flags (${{ matrix.shard }}/${{ strategy.job-total }})${{ matrix.shard == 1 && ' + Clippy (base features)' || '' }}"
     runs-on: ubuntu-latest
     container: ghcr.io/jakestanger/ironbar-build:master
     if: ${{ github.event_name != 'push' }}
+
+    env:
+      # Allow unused warnings through as we'll never get it perfect in a reduced-feature build
+      RUSTFLAGS: '-Dwarnings -A unused-imports -A unused-variables -A unused-mut -A unused-macros -A dead-code'
 
     strategy:
       fail-fast: false
@@ -130,10 +116,13 @@ jobs:
           cache-on-failure: true
 
       - name: Check features
+        id: features
         run: .github/scripts/check-features.sh ${{ matrix.shard }}/${{ strategy.job-total }}
-        env:
-          # Allow some warnings through as we'll never get it perfect
-          RUSTFLAGS: '-Dwarnings -A unused-imports -A unused-variables -A unused-mut -A unused-macros -A dead-code'
+
+      # Runs in shard 1 because it checks `config+json` with the same RUSTFLAGS
+      - name: Clippy (base features)
+        if: ${{ !cancelled() && matrix.shard == 1 && steps.features.outcome != 'skipped' }}
+        run: cargo clippy --workspace --no-default-features --features config+json
 
       - name: Upload failures
         if: failure()
