@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
       - name: Update CHANGELOG
         id: changelog
@@ -44,7 +44,7 @@ jobs:
     container: ghcr.io/jakestanger/ironbar-build:master
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
       - name: Publish crate
         uses: katyo/publish-crates@v1
