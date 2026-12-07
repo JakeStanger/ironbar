@@ -89,6 +89,17 @@ pub struct VolumeModule {
     /// Add `-muted` for when the sink or source is muted.
     pub(super) name_map: HashMap<Box<str>, String>,
 
+    /// Applications' input and output names which should not be displayed in the popup menu.
+    /// Use the `app-box` displayed names.
+    ///
+    /// # Example
+    ///
+    /// ```corn
+    /// { app_blacklist = [ "MacBook Air J415 Speakers DSP Out", "Vesktop", "Discord" ] }
+    /// ```
+    /// Use the `app-box` displayed names.
+    pub(super) app_blacklist: Vec<Box<str>>,
+
     // -- Common --
     /// Controls the truncation options of text displayed on the bar.
     pub(crate) truncate: Option<TruncateMode>,
@@ -127,6 +138,7 @@ impl Default for VolumeModule {
             show_monitors: false,
             profiles: Profiles::default(),
             name_map: HashMap::new(),
+            app_blacklist: Vec::new(),
             truncate: None,
             truncate_popup: None,
             marquee: MarqueeMode::default(),

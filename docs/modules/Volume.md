@@ -42,6 +42,7 @@ pulseaudio uses to describe sources of audio:
       truncate_popup = "end"
       icons.volume = "󰕾"
       icons.muted = "󰝟"
+      app_blacklist = ["Playback", "MacBook Air J415 Speakers DSP Out", "Record Stream"]
 
       profiles = {
         medium.when = 66.66

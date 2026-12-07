@@ -639,6 +639,7 @@ impl Module<Button> for VolumeModule {
 
     fn on_create(&mut self) {
         self.profiles.setup_defaults(config::default_profiles());
+        self.app_blacklist.sort();
     }
 
     fn spawn_controller(
@@ -977,6 +978,7 @@ impl Module<Button> for VolumeModule {
             device_container.append(&source_ui.inner.container);
         }
 
+        let app_blacklist = self.app_blacklist.clone();
         context
             .subscribe()
             .recv_glib(&sink_input_container, move |input_container, event| {
@@ -992,16 +994,28 @@ impl Module<Button> for VolumeModule {
                     Event::RemoveSink(name) => sink_ui.inner.remove_device(&name),
                     Event::RemoveSource(name) => source_ui.inner.remove_device(&name),
                     Event::AddInput(info) => {
-                        let index = info.index;
-                        let input_ui = SinkInputUi::new(info, &self, &context);
-                        input_container.append(&input_ui.inner.container);
-                        inputs.insert(index, input_ui);
+                        if app_blacklist
+                            .binary_search(&Box::from(info.name.as_str()))
+                            .is_err()
+                        {
+                            // not found
+                            let index = info.index;
+                            let input_ui = SinkInputUi::new(info, &self, &context);
+                            input_container.append(&input_ui.inner.container);
+                            inputs.insert(index, input_ui);
+                        }
                     }
                     Event::AddOutput(info) => {
-                        let index = info.index;
-                        let output_ui = SourceOutputUi::new(info, &self, &context);
-                        source_output_container.append(&output_ui.inner.container);
-                        outputs.insert(index, output_ui);
+                        if app_blacklist
+                            .binary_search(&Box::from(info.name.as_str()))
+                            .is_err()
+                        {
+                            // not found
+                            let index = info.index;
+                            let output_ui = SourceOutputUi::new(info, &self, &context);
+                            source_output_container.append(&output_ui.inner.container);
+                            outputs.insert(index, output_ui);
+                        }
                     }
                     Event::UpdateInput(info) => {
                         if let Some(ui) = inputs.get_mut(&info.index) {
@@ -1009,6 +1023,7 @@ impl Module<Button> for VolumeModule {
                         }
                     }
                     Event::UpdateOutput(info) => {
+                        tracing::info!("update: {info:?}");
                         if let Some(ui) = outputs.get_mut(&info.index) {
                             ui.update_source_output(info);
                         }
