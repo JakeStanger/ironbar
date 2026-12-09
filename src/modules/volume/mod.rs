@@ -16,8 +16,9 @@ use tracing::trace;
 
 use crate::channels::{AsyncSenderExt, BroadcastReceiverExt};
 use crate::clients::volume::{self, Event, Sink, SinkInput, Source, SourceOutput, VolumeLevels};
-use crate::config::{ModuleOrientation, ProfileUpdateEvent};
+use crate::config::{ModuleOrientation, ProfileUpdateEvent, default};
 use crate::gtk_helpers::{IronbarLabelExt, OverflowLabel};
+use crate::image::IconLabel;
 use crate::modules::{
     Module, ModuleInfo, ModuleParts, ModulePopup, ModuleUpdateEvent, PopupButton, WidgetContext,
 };
@@ -127,7 +128,8 @@ impl From<Sink> for Device {
 #[derive(Debug, Clone)]
 struct Stream {
     index: u32,
-    name: String,
+    desc: Box<str>,
+    app: Option<Box<str>>,
     volume: VolumeLevels,
     muted: bool,
     can_set_volume: bool,
@@ -137,7 +139,8 @@ impl From<SourceOutput> for Stream {
     fn from(source_output: SourceOutput) -> Stream {
         Stream {
             index: source_output.index,
-            name: source_output.name,
+            desc: source_output.desc,
+            app: source_output.app,
             volume: source_output.volume,
             muted: source_output.muted,
             can_set_volume: source_output.can_set_volume,
@@ -149,7 +152,8 @@ impl From<SinkInput> for Stream {
     fn from(sink_input: SinkInput) -> Stream {
         Stream {
             index: sink_input.index,
-            name: sink_input.name,
+            desc: sink_input.desc,
+            app: sink_input.app,
             volume: sink_input.volume,
             muted: sink_input.muted,
             can_set_volume: sink_input.can_set_volume,
@@ -483,12 +487,29 @@ impl StreamUi {
         let index = stream.index;
 
         let container = gtk::Box::new(Orientation::Vertical, 0);
+        let volume_controls = gtk::Box::new(Orientation::Horizontal, 0);
+        let app_info = gtk::Box::new(Orientation::Horizontal, 0);
         container.add_css_class("app-box");
 
-        let title_label =
-            OverflowLabel::new(Label::new(None), config.truncate_popup, &config.marquee);
+        let title_label = OverflowLabel::new(
+            Label::new(Some(&stream.desc)),
+            config.truncate_popup,
+            &config.marquee,
+        );
         title_label.label().add_css_class("title");
-        container.append(title_label.widget());
+
+        if let Some(app) = stream.app.clone() {
+            let mut icon_name = String::from("icon:");
+            icon_name.push_str(&app);
+            let icon = IconLabel::new(
+                &icon_name,
+                default::IconSize::Small as i32,
+                &context.ironbar.image_provider(),
+            );
+            app_info.append(&*icon);
+        }
+        app_info.append(title_label.widget());
+        container.append(&app_info);
 
         let tx = context.controller_tx.clone();
         let slider = Scale::builder().sensitive(stream.can_set_volume).build();
@@ -511,8 +532,9 @@ impl StreamUi {
             tx.send_spawn(button_notify_fn(index, muted));
         });
 
-        container.append(&slider);
-        container.append(&btn_mute);
+        volume_controls.append(&btn_mute);
+        volume_controls.append(&slider);
+        container.append(&volume_controls);
 
         let mut manager = config.profiles.attach(&btn_mute, profile_update_fn);
         let mut ui = Self {
@@ -528,9 +550,9 @@ impl StreamUi {
     }
 
     fn update_stream(&mut self, stream: Stream) {
-        if self.label_raw != stream.name {
-            self.title_label.set_label_escaped(&stream.name);
-            self.label_raw = stream.name;
+        if *self.label_raw.as_str() != *stream.desc {
+            self.title_label.set_label_escaped(&stream.desc);
+            self.label_raw = stream.desc.to_string();
         }
 
         if !self.slider.has_css_class("dragging") {
@@ -994,10 +1016,7 @@ impl Module<Button> for VolumeModule {
                     Event::RemoveSink(name) => sink_ui.inner.remove_device(&name),
                     Event::RemoveSource(name) => source_ui.inner.remove_device(&name),
                     Event::AddInput(info) => {
-                        if app_blacklist
-                            .binary_search(&Box::from(info.name.as_str()))
-                            .is_err()
-                        {
+                        if app_blacklist.binary_search(&info.desc).is_err() {
                             // not found
                             let index = info.index;
                             let input_ui = SinkInputUi::new(info, &self, &context);
@@ -1006,10 +1025,7 @@ impl Module<Button> for VolumeModule {
                         }
                     }
                     Event::AddOutput(info) => {
-                        if app_blacklist
-                            .binary_search(&Box::from(info.name.as_str()))
-                            .is_err()
-                        {
+                        if app_blacklist.binary_search(&info.desc).is_err() {
                             // not found
                             let index = info.index;
                             let output_ui = SourceOutputUi::new(info, &self, &context);
