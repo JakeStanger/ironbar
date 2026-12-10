@@ -50,29 +50,11 @@ where
 }
 
 #[derive(Debug, Clone)]
-#[cfg(any(
-    feature = "cairo",
-    feature = "clipboard",
-    feature = "keyboard",
-    feature = "launcher",
-    feature = "music",
-    feature = "notifications",
-    feature = "workspaces",
-))]
 pub struct IconButton {
     button: Button,
     label: Label,
 }
 
-#[cfg(any(
-    feature = "cairo",
-    feature = "clipboard",
-    feature = "keyboard",
-    feature = "launcher",
-    feature = "music",
-    feature = "notifications",
-    feature = "workspaces",
-))]
 impl IconButton {
     pub fn new(input: &str, size: i32, image_provider: &image::Provider) -> Self {
         let button = Button::new();
@@ -106,15 +88,6 @@ impl IconButton {
     }
 }
 
-#[cfg(any(
-    feature = "cairo",
-    feature = "clipboard",
-    feature = "keyboard",
-    feature = "launcher",
-    feature = "music",
-    feature = "notifications",
-    feature = "workspaces",
-))]
 impl Deref for IconButton {
     type Target = Button;
 
@@ -123,16 +96,6 @@ impl Deref for IconButton {
     }
 }
 
-#[cfg(any(
-    feature = "battery",
-    feature = "bluetooth",
-    feature = "brightness",
-    feature = "keyboard",
-    feature = "menu",
-    feature = "music",
-    feature = "workspaces",
-    feature = "network_manager"
-))]
 pub struct IconLabel {
     provider: image::Provider,
     container: gtk::Box,
@@ -142,16 +105,6 @@ pub struct IconLabel {
     size: i32,
 }
 
-#[cfg(any(
-    feature = "battery",
-    feature = "bluetooth",
-    feature = "brightness",
-    feature = "keyboard",
-    feature = "menu",
-    feature = "music",
-    feature = "workspaces",
-    feature = "network_manager"
-))]
 impl IconLabel {
     pub fn new(input: &str, size: i32, image_provider: &image::Provider) -> Self {
         let container = gtk::Box::new(Orientation::Horizontal, 0);
@@ -234,16 +187,6 @@ impl IconLabel {
     }
 }
 
-#[cfg(any(
-    feature = "battery",
-    feature = "bluetooth",
-    feature = "brightness",
-    feature = "keyboard",
-    feature = "menu",
-    feature = "music",
-    feature = "workspaces",
-    feature = "network_manager"
-))]
 impl Deref for IconLabel {
     type Target = gtk::Box;
 
