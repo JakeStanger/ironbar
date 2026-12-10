@@ -1,0 +1,14 @@
+{
+  end = [
+    { type = "network_interface_dynamic" }
+    {
+      type = "network_interface_dynamic"
+      format = "{ifname} {ipaddr}/{cidr} {gwaddr} {essid} {signal_strength}% {signal_dbm} dBm {frequency} MHz"
+    }
+    { type = "network_interface_dynamic" format = "{ifname} {bandwidth_down} / {bandwidth_up} Mb/s" }
+    { type = "network_interface_dynamic" format = "{ifname} {ipaddr6}/{cidr6} via {gwaddr6}" }
+    { type = "network_interface_fixed" interface = "lo" format = "{ifname} {ipaddr}" }
+    // A missing interface shows the offline icon.
+    { type = "network_interface_fixed" interface = "does-not-exist" }
+  ]
+}

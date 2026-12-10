@@ -39,6 +39,8 @@ use crate::modules::launcher::LauncherModule;
 use crate::modules::menu::MenuModule;
 #[cfg(feature = "music")]
 use crate::modules::music::MusicModule;
+#[cfg(feature = "network")]
+use crate::modules::network::{NetworkInterfaceDynamicModule, NetworkInterfaceFixedModule};
 #[cfg(feature = "network_manager")]
 use crate::modules::networkmanager::NetworkManagerModule;
 #[cfg(feature = "notifications")]
@@ -144,6 +146,10 @@ pub enum ModuleConfig {
     Menu(Box<MenuModule>),
     #[cfg(feature = "music")]
     Music(Box<MusicModule>),
+    #[cfg(feature = "network")]
+    NetworkInterfaceDynamic(Box<NetworkInterfaceDynamicModule>),
+    #[cfg(feature = "network")]
+    NetworkInterfaceFixed(Box<NetworkInterfaceFixedModule>),
     #[cfg(feature = "network_manager")]
     NetworkManager(Box<NetworkManagerModule>),
     #[cfg(feature = "notifications")]
@@ -206,6 +212,10 @@ impl ModuleConfig {
             Self::Menu(module) => create!(module),
             #[cfg(feature = "music")]
             Self::Music(module) => create!(module),
+            #[cfg(feature = "network")]
+            Self::NetworkInterfaceDynamic(module) => create!(module),
+            #[cfg(feature = "network")]
+            Self::NetworkInterfaceFixed(module) => create!(module),
             #[cfg(feature = "network_manager")]
             Self::NetworkManager(module) => create!(module),
             #[cfg(feature = "notifications")]
@@ -255,6 +265,10 @@ impl ModuleConfig {
             ModuleConfig::Menu(_) => "Menu",
             #[cfg(feature = "music")]
             ModuleConfig::Music(_) => "Music",
+            #[cfg(feature = "network")]
+            ModuleConfig::NetworkInterfaceDynamic(_) => "NetworkInterfaceDynamic",
+            #[cfg(feature = "network")]
+            ModuleConfig::NetworkInterfaceFixed(_) => "NetworkInterfaceFixed",
             #[cfg(feature = "network_manager")]
             ModuleConfig::NetworkManager(_) => "NetworkManager",
             #[cfg(feature = "notifications")]

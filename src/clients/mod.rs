@@ -27,6 +27,8 @@ pub mod libinput;
 pub mod lua;
 #[cfg(feature = "music")]
 pub mod music;
+#[cfg(feature = "network")]
+pub mod network;
 #[cfg(feature = "network_manager")]
 pub mod networkmanager;
 pub mod outputs;
@@ -308,6 +310,12 @@ impl Clients {
             .entry(client_type.clone())
             .or_insert_with(|| music::create_client(client_type))
             .clone()
+    }
+
+    #[cfg(feature = "network")]
+    pub fn network(&mut self) -> ClientResult<network::Client> {
+        let client = await_sync(async move { self.get_or_init(None, network::Client::new).await });
+        client.map_err(Into::into)
     }
 
     #[cfg(feature = "network_manager")]
