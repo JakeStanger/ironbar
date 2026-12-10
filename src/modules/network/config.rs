@@ -195,7 +195,6 @@ pub enum WifiConnectionState {
     },
 }
 
-// FIXME: turn this into a const value instead of a function
 const fn default_signal_strength() -> u8 {
     100
 }
