@@ -7,7 +7,7 @@ use crate::channels::SyncSenderExt;
 use crate::{arc_mut, lock, spawn_blocking};
 use hyprland::Result;
 use hyprland::ctl::switch_xkb_layout;
-use hyprland::data::{Devices, Workspace as HWorkspace, Workspaces};
+use hyprland::data::{Devices, Workspace as HWorkspace};
 use hyprland::dispatch::{Dispatch, DispatchType, WorkspaceIdentifierWithSpecial};
 use hyprland::event_listener::EventListener;
 use hyprland::prelude::*;
@@ -17,12 +17,31 @@ use serde::Deserialize;
 #[cfg(feature = "workspaces+hyprland")]
 use std::io::{Read, Write};
 #[cfg(feature = "workspaces+hyprland")]
-use std::os::unix::net::UnixStream;
+use std::{collections::HashMap, os::unix::net::UnixStream};
 use tokio::sync::broadcast::{Receiver, Sender, channel};
 use tracing::{debug, error, info, warn};
 
 #[cfg(feature = "workspaces")]
 use super::WorkspaceUpdate;
+
+#[cfg(feature = "workspaces+hyprland")]
+#[derive(Debug, thiserror::Error)]
+enum WorkspaceError {
+    #[error("Failed to read Hyprland environment: {0}")]
+    Environment(#[from] std::env::VarError),
+    #[error("Hyprland socket I/O failed: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("Invalid Hyprland response: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("Expected workspace array")]
+    ExpectedWorkspaceArray,
+    #[error("Workspace ID must be an integer")]
+    InvalidId,
+    #[error("Workspace ID is outside the i32 range: {0}")]
+    IdOutOfRange(#[from] std::num::TryFromIntError),
+    #[error("Workspace without an ID is missing an address")]
+    MissingAddress,
+}
 
 #[derive(Debug)]
 struct TxRx<T> {
@@ -402,8 +421,11 @@ impl Client {
 
     /// Gets a workspace by name from the server, given the active workspace if known.
     #[cfg(feature = "workspaces+hyprland")]
-    fn get_workspace(name: &str, active: Option<&Workspace>) -> Result<Option<Workspace>> {
-        let workspace = Workspaces::get()?.into_iter().find_map(|w| {
+    fn get_workspace(
+        name: &str,
+        active: Option<&Workspace>,
+    ) -> std::result::Result<Option<Workspace>, WorkspaceError> {
+        let workspace = get_normalized_workspaces()?.into_iter().find_map(|w| {
             if w.name == name {
                 let vis = Visibility::from((&w, active.map(|w| w.name.as_ref()), &|w| {
                     create_is_visible()(w)
@@ -447,7 +469,7 @@ impl super::WorkspaceClient for Client {
         let active_id = HWorkspace::get_active().ok().map(|active| active.name);
         let is_visible = create_is_visible();
 
-        match Workspaces::get() {
+        match get_normalized_workspaces() {
             Ok(workspaces) => {
                 let workspaces = workspaces
                     .into_iter()
@@ -544,7 +566,7 @@ struct HyprlandStatus {
 }
 
 #[cfg(feature = "workspaces+hyprland")]
-fn get_hyprland_config_provider() -> std::result::Result<String, Box<dyn std::error::Error>> {
+fn get_hyprland_config_provider() -> std::result::Result<String, WorkspaceError> {
     let runtime_dir = std::env::var("XDG_RUNTIME_DIR")
         .or_else(|_| std::env::var("UID").map(|uid| format!("/run/user/{uid}")))?;
     let instance = std::env::var("HYPRLAND_INSTANCE_SIGNATURE")?;
@@ -557,6 +579,115 @@ fn get_hyprland_config_provider() -> std::result::Result<String, Box<dyn std::er
     stream.read_to_string(&mut response)?;
 
     Ok(serde_json::from_str::<HyprlandStatus>(&response)?.config_provider)
+}
+
+#[cfg(feature = "workspaces+hyprland")]
+fn normalize_workspace_ids(
+    data: &mut serde_json::Value,
+) -> std::result::Result<(), WorkspaceError> {
+    let workspaces = data
+        .as_array_mut()
+        .ok_or(WorkspaceError::ExpectedWorkspaceArray)?;
+    let mut ids: HashMap<String, i32> = HashMap::new();
+    for workspace in workspaces.iter() {
+        if let Some(id) = workspace.get("id") {
+            let id = i32::try_from(id.as_i64().ok_or(WorkspaceError::InvalidId)?)?;
+            let address = workspace["address"]
+                .as_str()
+                .map(String::from)
+                .unwrap_or_else(|| id.to_string());
+
+            ids.insert(address, id);
+        }
+    }
+    // Missing Ids
+    let mut next_id = -1;
+
+    for workspace in workspaces.iter_mut() {
+        if workspace.get("id").is_some() {
+            continue;
+        }
+
+        let address = workspace["address"]
+            .as_str()
+            .ok_or(WorkspaceError::MissingAddress)?;
+
+        while ids.values().any(|&id| id == next_id) {
+            next_id -= 1;
+        }
+
+        ids.insert(address.to_owned(), next_id);
+        workspace["id"] = serde_json::json!(next_id);
+
+        next_id -= 1;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "workspaces+hyprland")]
+fn get_normalized_workspaces() -> std::result::Result<Vec<HWorkspace>, WorkspaceError> {
+    let runtime_dir = std::env::var("XDG_RUNTIME_DIR")?;
+    let instance = std::env::var("HYPRLAND_INSTANCE_SIGNATURE")?;
+    let socket_path = format!("{runtime_dir}/hypr/{instance}/.socket.sock");
+
+    let mut stream = UnixStream::connect(socket_path)?;
+    stream.write_all(b"j/workspaces")?;
+
+    let mut response = String::new();
+    stream.read_to_string(&mut response)?;
+
+    let mut data: serde_json::Value = serde_json::from_str(&response)?;
+
+    normalize_workspace_ids(&mut data)?;
+
+    Ok(serde_json::from_value(data)?)
+}
+
+#[cfg(all(test, feature = "workspaces+hyprland"))]
+mod tests {
+    use super::{WorkspaceError, normalize_workspace_ids};
+    use serde_json::json;
+
+    #[test]
+    fn assigns_missing_ids_without_overwriting_existing_ids() {
+        let mut data = json!([
+            {"id": 1},
+            {"address": "first"},
+            {"id": -1},
+            {"address": "second"}
+        ]);
+
+        normalize_workspace_ids(&mut data).unwrap();
+
+        assert_eq!(data[0]["id"], 1);
+        assert_eq!(data[1]["id"], -2);
+        assert_eq!(data[2]["id"], -1);
+        assert_eq!(data[3]["id"], -3);
+    }
+
+    #[test]
+    fn rejects_invalid_workspace_data_with_typed_errors() {
+        assert!(matches!(
+            normalize_workspace_ids(&mut json!({})),
+            Err(WorkspaceError::ExpectedWorkspaceArray)
+        ));
+        for id in [json!(null), json!("1"), json!(1.5)] {
+            assert!(matches!(
+                normalize_workspace_ids(&mut json!([{"id": id}])),
+                Err(WorkspaceError::InvalidId)
+            ));
+        }
+        for id in [i64::from(i32::MIN) - 1, i64::from(i32::MAX) + 1] {
+            assert!(matches!(
+                normalize_workspace_ids(&mut json!([{"id": id}])),
+                Err(WorkspaceError::IdOutOfRange(_))
+            ));
+        }
+        assert!(matches!(
+            normalize_workspace_ids(&mut json!([{}])),
+            Err(WorkspaceError::MissingAddress)
+        ));
+    }
 }
 
 fn get_workspace_name(name: WorkspaceType) -> String {
