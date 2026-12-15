@@ -210,27 +210,22 @@ impl Module<Button> for MenuModule {
 
         let main_menu = gtk::Box::new(Orientation::Vertical, 0);
         main_menu.set_valign(alignment);
-        main_menu.set_vexpand(false);
         main_menu.add_css_class("main");
 
         let max_width = self.width.map_or(-1, |w| w / 2);
 
+        let mut scrolled =
+            gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Automatic);
         if let Some(max_height) = self.height {
             container.set_height_request(max_height);
-
-            let scrolled = gtk::ScrolledWindow::builder()
-                .max_content_height(max_height)
-                .hscrollbar_policy(gtk::PolicyType::Automatic)
-                .build();
-
-            scrolled.set_min_content_width(max(max_width, 200));
-
-            scrolled.set_child(Some(&main_menu));
-            container.append(&scrolled);
-        } else {
-            main_menu.set_width_request(max_width);
-            container.append(&main_menu);
+            scrolled = scrolled.max_content_height(max_height);
         }
+        let scrolled = scrolled.build();
+        scrolled.set_min_content_width(max(max_width, 200));
+        scrolled.set_propagate_natural_height(true);
+
+        scrolled.set_child(Some(&main_menu));
+        container.append(&scrolled);
 
         let mut start_entries = parse_config(self.start, &mut sections_by_cat);
         let mut center_entries = parse_config(self.center, &mut sections_by_cat);
