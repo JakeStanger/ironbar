@@ -2,8 +2,8 @@ use crate::channels::{AsyncSenderExt, BroadcastReceiverExt};
 use crate::clients::clipboard::{self, ClipboardEvent};
 use crate::clients::wayland::{ClipboardItem, ClipboardValue};
 use crate::config::{CommonConfig, LayoutConfig, TruncateMode};
-use crate::gtk_helpers::IronbarLabelExt;
 use crate::gtk_helpers::IronbarPaintableExt;
+use crate::gtk_helpers::{IronbarLabelExt, encapsulate_vertical_viewport};
 use crate::image::IconButton;
 use crate::modules::{
     Module, ModuleInfo, ModuleParts, ModulePopup, ModuleUpdateEvent, PopupButton, WidgetContext,
@@ -216,7 +216,7 @@ impl Module<Button> for ClipboardModule {
         let clear_button_ui = clear_button.clone();
 
         let entries = gtk::Box::new(Orientation::Vertical, 5);
-        container.append(&entries);
+        encapsulate_vertical_viewport(&container, &entries, None, None);
 
         let hidden_option = CheckButton::new();
         entries.append(&hidden_option);

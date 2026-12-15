@@ -10,6 +10,7 @@ use gtk::{
     Widget,
 };
 use std::cell::{Cell, RefCell};
+use std::cmp::max;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -486,4 +487,34 @@ impl MarqueeInner {
 
         ControlFlow::Continue
     }
+}
+
+/// Encapsulate the `view_port` in a [gtk::ScrolledWindow].
+///
+/// It makes the `view_port` scrollable if its height is more than the display can handle.
+/// If `max_height` is set then this limit is used instead.
+/// Leave it unset for the `view_port` to adapt automatically.
+///
+/// `max_width` can also be set and will apply to the [gtk::ScrolledWindow].
+pub fn encapsulate_vertical_viewport(
+    container: &gtk::Box,
+    view_port: &gtk::Box,
+    max_height: Option<i32>,
+    max_width: Option<i32>,
+) {
+    let mut scrolled = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Automatic);
+
+    if let Some(max_height) = max_height {
+        container.set_height_request(max_height);
+        scrolled = scrolled.max_content_height(max_height);
+    }
+    if let Some(max_width) = max_width {
+        scrolled = scrolled.min_content_width(max(max_width, 200));
+    } else {
+        scrolled = scrolled.propagate_natural_width(true);
+    }
+    let scrolled = scrolled.propagate_natural_height(true).build();
+
+    scrolled.set_child(Some(view_port));
+    container.append(&scrolled);
 }

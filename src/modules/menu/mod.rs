@@ -8,7 +8,6 @@ use gtk::prelude::*;
 use gtk::{Align, Button, ContentFit, Label, Orientation};
 use indexmap::IndexMap;
 use serde::Deserialize;
-use std::cmp::max;
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::time::sleep;
@@ -16,7 +15,7 @@ use tokio::time::sleep;
 use super::{ModuleLocation, PopupButton};
 use crate::channels::{AsyncSenderExt, BroadcastReceiverExt};
 use crate::config::BarPosition;
-use crate::gtk_helpers::IronbarGtkExt;
+use crate::gtk_helpers::{IronbarGtkExt, encapsulate_vertical_viewport};
 use crate::modules::{
     Module, ModuleInfo, ModuleParts, ModulePopup, ModuleUpdateEvent, WidgetContext,
 };
@@ -214,18 +213,7 @@ impl Module<Button> for MenuModule {
 
         let max_width = self.width.map_or(-1, |w| w / 2);
 
-        let mut scrolled =
-            gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Automatic);
-        if let Some(max_height) = self.height {
-            container.set_height_request(max_height);
-            scrolled = scrolled.max_content_height(max_height);
-        }
-        let scrolled = scrolled.build();
-        scrolled.set_min_content_width(max(max_width, 200));
-        scrolled.set_propagate_natural_height(true);
-
-        scrolled.set_child(Some(&main_menu));
-        container.append(&scrolled);
+        encapsulate_vertical_viewport(&container, &main_menu, self.height, Some(max_width));
 
         let mut start_entries = parse_config(self.start, &mut sections_by_cat);
         let mut center_entries = parse_config(self.center, &mut sections_by_cat);
