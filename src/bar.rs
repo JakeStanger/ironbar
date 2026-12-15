@@ -74,6 +74,7 @@ impl Bar {
         ironbar: Rc<Ironbar>,
     ) -> Self {
         let window = ApplicationWindow::builder().application(app).build();
+        window.set_resizable(false);
 
         let name = config
             .name
