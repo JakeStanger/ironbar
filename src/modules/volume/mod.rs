@@ -239,19 +239,25 @@ impl DeviceUi {
         }
         container.append(&selector);
 
-        let slider = match config.source_slider_orientation {
-            ModuleOrientation::Horizontal => Scale::builder()
-                .orientation(Orientation::Horizontal)
-                .build(),
-            ModuleOrientation::Vertical => Scale::builder()
-                .orientation(Orientation::Vertical)
-                .height_request(100)
-                .inverted(true)
-                .build(),
+        let (slider, volume_controls) = match config.source_slider_orientation {
+            ModuleOrientation::Horizontal => (
+                Scale::builder()
+                    .orientation(Orientation::Horizontal)
+                    .build(),
+                Some(gtk::Box::new(Orientation::Horizontal, 0)),
+            ),
+            ModuleOrientation::Vertical => (
+                Scale::builder()
+                    .orientation(Orientation::Vertical)
+                    .height_request(100)
+                    .inverted(true)
+                    .build(),
+                None,
+            ),
         };
         slider.set_range(0.0, config.max_volume);
+        slider.set_hexpand(true);
         slider.add_css_class("slider");
-        container.append(&slider);
         {
             let tx = context.controller_tx.clone();
             let max_volume = config.max_volume;
@@ -269,7 +275,6 @@ impl DeviceUi {
 
         let btn_mute = ToggleButton::new();
         btn_mute.add_css_class("btn-mute");
-        container.append(&btn_mute);
         {
             let tx = context.controller_tx.clone();
             let selector = selector.clone();
@@ -279,6 +284,15 @@ impl DeviceUi {
                     tx.send_spawn((callbacks.button_notify_fn)(item.key(), muted));
                 };
             });
+        }
+
+        if let Some(volume_controls) = volume_controls {
+            volume_controls.append(&btn_mute);
+            volume_controls.append(&slider);
+            container.append(&volume_controls);
+        } else {
+            container.append(&slider);
+            container.append(&btn_mute);
         }
 
         let mut manager = config
@@ -653,6 +667,21 @@ fn update_source_mute(
     });
 }
 
+/// Check is the app is blacklisted
+///
+/// # Note
+///
+/// Works around the compiler not allowing `let Some` clauses in nested if conditions.
+fn is_app_blacklisted(app: &Option<Box<str>>, app_blacklist: &[Box<str>]) -> bool {
+    if let Some(app) = app
+        && app_blacklist.binary_search(app).is_ok()
+    {
+        true
+    } else {
+        false
+    }
+}
+
 impl Module<Button> for VolumeModule {
     type SendMessage = Event;
     type ReceiveMessage = Update;
@@ -661,7 +690,10 @@ impl Module<Button> for VolumeModule {
 
     fn on_create(&mut self) {
         self.profiles.setup_defaults(config::default_profiles());
+        self.stream_blacklist.sort();
         self.app_blacklist.sort();
+        self.sink_blacklist.sort();
+        self.source_blacklist.sort();
     }
 
     fn spawn_controller(
@@ -971,19 +1003,21 @@ impl Module<Button> for VolumeModule {
         let source_output_container = gtk::Box::new(Orientation::Vertical, 5);
         source_output_container.add_css_class("source-output-box");
 
-        let app_container = gtk::Box::new(Orientation::Vertical, 5);
-        app_container.add_css_class("apps-box");
-
-        if self.show_sinks {
-            app_container.append(&sink_input_container);
-        }
-
-        if self.show_sources {
-            app_container.append(&source_output_container);
-        }
-
         container.append(&device_container);
-        container.append(&app_container);
+        if self.show_device_box {
+            let app_container = gtk::Box::new(Orientation::Vertical, 5);
+            app_container.add_css_class("apps-box");
+
+            if self.show_sinks {
+                app_container.append(&sink_input_container);
+            }
+
+            if self.show_sources {
+                app_container.append(&source_output_container);
+            }
+
+            container.append(&app_container);
+        }
 
         let mut inputs = HashMap::new();
         let mut outputs = HashMap::new();
@@ -1000,7 +1034,10 @@ impl Module<Button> for VolumeModule {
             device_container.append(&source_ui.inner.container);
         }
 
+        let stream_blacklist = self.stream_blacklist.clone();
         let app_blacklist = self.app_blacklist.clone();
+        let sink_blacklist = self.sink_blacklist.clone();
+        let source_blacklist = self.source_blacklist.clone();
         context
             .subscribe()
             .recv_glib(&sink_input_container, move |input_container, event| {
@@ -1009,29 +1046,52 @@ impl Module<Button> for VolumeModule {
                 match event {
                     Event::SetDefaultSink(name) => sink_ui.inner.set_default_device_name(name),
                     Event::SetDefaultSource(name) => source_ui.inner.set_default_device_name(name),
-                    Event::AddSink(info) => sink_ui.add_sink(info),
-                    Event::AddSource(info) => source_ui.add_source(info),
+                    Event::AddSink(info) => {
+                        if sink_blacklist
+                            .binary_search(&Box::from(info.description.as_str()))
+                            .is_ok()
+                        {
+                            return;
+                        }
+                        sink_ui.add_sink(info)
+                    }
+                    Event::AddSource(info) => {
+                        if source_blacklist
+                            .binary_search(&Box::from(info.description.as_str()))
+                            .is_ok()
+                        {
+                            return;
+                        }
+
+                        source_ui.add_source(info)
+                    }
                     Event::UpdateSink(info) => sink_ui.update_sink(info),
                     Event::UpdateSource(info) => source_ui.update_source(info),
                     Event::RemoveSink(name) => sink_ui.inner.remove_device(&name),
                     Event::RemoveSource(name) => source_ui.inner.remove_device(&name),
                     Event::AddInput(info) => {
-                        if app_blacklist.binary_search(&info.desc).is_err() {
-                            // not found
-                            let index = info.index;
-                            let input_ui = SinkInputUi::new(info, &self, &context);
-                            input_container.append(&input_ui.inner.container);
-                            inputs.insert(index, input_ui);
+                        if is_app_blacklisted(&info.app, &app_blacklist)
+                            || stream_blacklist.binary_search(&info.desc).is_ok()
+                        {
+                            return;
                         }
+
+                        let index = info.index;
+                        let input_ui = SinkInputUi::new(info, &self, &context);
+                        input_container.append(&input_ui.inner.container);
+                        inputs.insert(index, input_ui);
                     }
                     Event::AddOutput(info) => {
-                        if app_blacklist.binary_search(&info.desc).is_err() {
-                            // not found
-                            let index = info.index;
-                            let output_ui = SourceOutputUi::new(info, &self, &context);
-                            source_output_container.append(&output_ui.inner.container);
-                            outputs.insert(index, output_ui);
+                        if is_app_blacklisted(&info.app, &app_blacklist)
+                            || stream_blacklist.binary_search(&info.desc).is_ok()
+                        {
+                            return;
                         }
+
+                        let index = info.index;
+                        let output_ui = SourceOutputUi::new(info, &self, &context);
+                        source_output_container.append(&output_ui.inner.container);
+                        outputs.insert(index, output_ui);
                     }
                     Event::UpdateInput(info) => {
                         if let Some(ui) = inputs.get_mut(&info.index) {
