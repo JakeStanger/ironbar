@@ -113,7 +113,7 @@ pub struct VolumeModule {
     /// Set to `false` to hide applications audio streams from the volume widget.
     ///
     /// Overrides `show_sinks` and `show_sources`.
-    pub(super) show_device_box: bool,
+    pub(super) show_apps_box: bool,
 
     /// Sinks which should not be displayed in the selection menu.
     /// Use their names as they appear in the popup.
@@ -175,7 +175,7 @@ impl Default for VolumeModule {
             name_map: HashMap::new(),
             stream_blacklist: Vec::new(),
             app_blacklist: Vec::new(),
-            show_device_box: true,
+            show_apps_box: true,
             sink_blacklist: Vec::new(),
             source_blacklist: Vec::new(),
             truncate: None,

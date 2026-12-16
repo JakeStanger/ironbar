@@ -1005,7 +1005,7 @@ impl Module<Button> for VolumeModule {
         source_output_container.add_css_class("source-output-box");
 
         container.append(&device_container);
-        if self.show_device_box {
+        if self.show_apps_box {
             let app_container = gtk::Box::new(Orientation::Vertical, 5);
             app_container.add_css_class("apps-box");
 
