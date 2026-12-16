@@ -239,19 +239,25 @@ impl DeviceUi {
         }
         container.append(&selector);
 
-        let slider = match config.source_slider_orientation {
-            ModuleOrientation::Horizontal => Scale::builder()
-                .orientation(Orientation::Horizontal)
-                .build(),
-            ModuleOrientation::Vertical => Scale::builder()
-                .orientation(Orientation::Vertical)
-                .height_request(100)
-                .inverted(true)
-                .build(),
+        let (slider, volume_controls) = match config.source_slider_orientation {
+            ModuleOrientation::Horizontal => (
+                Scale::builder()
+                    .orientation(Orientation::Horizontal)
+                    .build(),
+                Some(gtk::Box::new(Orientation::Horizontal, 0)),
+            ),
+            ModuleOrientation::Vertical => (
+                Scale::builder()
+                    .orientation(Orientation::Vertical)
+                    .height_request(100)
+                    .inverted(true)
+                    .build(),
+                None,
+            ),
         };
         slider.set_range(0.0, config.max_volume);
+        slider.set_hexpand(true);
         slider.add_css_class("slider");
-        container.append(&slider);
         {
             let tx = context.controller_tx.clone();
             let max_volume = config.max_volume;
@@ -269,7 +275,6 @@ impl DeviceUi {
 
         let btn_mute = ToggleButton::new();
         btn_mute.add_css_class("btn-mute");
-        container.append(&btn_mute);
         {
             let tx = context.controller_tx.clone();
             let selector = selector.clone();
@@ -279,6 +284,15 @@ impl DeviceUi {
                     tx.send_spawn((callbacks.button_notify_fn)(item.key(), muted));
                 };
             });
+        }
+
+        if let Some(volume_controls) = volume_controls {
+            volume_controls.append(&btn_mute);
+            volume_controls.append(&slider);
+            container.append(&volume_controls);
+        } else {
+            container.append(&slider);
+            container.append(&btn_mute);
         }
 
         let mut manager = config
@@ -678,6 +692,8 @@ impl Module<Button> for VolumeModule {
         self.profiles.setup_defaults(config::default_profiles());
         self.stream_blacklist.sort();
         self.app_blacklist.sort();
+        self.sink_blacklist.sort();
+        self.source_blacklist.sort();
     }
 
     fn spawn_controller(
@@ -1020,6 +1036,8 @@ impl Module<Button> for VolumeModule {
 
         let stream_blacklist = self.stream_blacklist.clone();
         let app_blacklist = self.app_blacklist.clone();
+        let sink_blacklist = self.sink_blacklist.clone();
+        let source_blacklist = self.source_blacklist.clone();
         context
             .subscribe()
             .recv_glib(&sink_input_container, move |input_container, event| {
@@ -1028,8 +1046,25 @@ impl Module<Button> for VolumeModule {
                 match event {
                     Event::SetDefaultSink(name) => sink_ui.inner.set_default_device_name(name),
                     Event::SetDefaultSource(name) => source_ui.inner.set_default_device_name(name),
-                    Event::AddSink(info) => sink_ui.add_sink(info),
-                    Event::AddSource(info) => source_ui.add_source(info),
+                    Event::AddSink(info) => {
+                        if sink_blacklist
+                            .binary_search(&Box::from(info.description.as_str()))
+                            .is_ok()
+                        {
+                            return;
+                        }
+                        sink_ui.add_sink(info)
+                    }
+                    Event::AddSource(info) => {
+                        if source_blacklist
+                            .binary_search(&Box::from(info.description.as_str()))
+                            .is_ok()
+                        {
+                            return;
+                        }
+
+                        source_ui.add_source(info)
+                    }
                     Event::UpdateSink(info) => sink_ui.update_sink(info),
                     Event::UpdateSource(info) => source_ui.update_source(info),
                     Event::RemoveSink(name) => sink_ui.inner.remove_device(&name),

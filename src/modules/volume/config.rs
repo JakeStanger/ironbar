@@ -115,6 +115,26 @@ pub struct VolumeModule {
     /// Overrides `show_sinks` and `show_sources`.
     pub(super) show_device_box: bool,
 
+    /// Sinks which should not be displayed in the selection menu.
+    /// Use their names as they appear in the popup.
+    ///
+    /// # Example
+    ///
+    /// ```corn
+    /// sink_blacklist = ["Scarlett Solo 4th Gen Headphones / Line 1-2"]
+    /// ```
+    pub(super) sink_blacklist: Vec<Box<str>>,
+
+    /// Source which should not be displayed in the selection menu.
+    /// Use their names as they appear in the popup.
+    ///
+    /// # Example
+    ///
+    /// ```corn
+    /// source_blacklist = ["Scarlett Solo 4th Gen Input 2 Mic"]
+    /// ```
+    pub(super) source_blacklist: Vec<Box<str>>,
+
     // -- Common --
     /// Controls the truncation options of text displayed on the bar.
     pub(crate) truncate: Option<TruncateMode>,
@@ -156,6 +176,8 @@ impl Default for VolumeModule {
             stream_blacklist: Vec::new(),
             app_blacklist: Vec::new(),
             show_device_box: true,
+            sink_blacklist: Vec::new(),
+            source_blacklist: Vec::new(),
             truncate: None,
             truncate_popup: None,
             marquee: MarqueeMode::default(),
