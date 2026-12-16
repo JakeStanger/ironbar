@@ -530,6 +530,7 @@ impl StreamUi {
         let max_volume = config.max_volume;
         slider.set_range(0.0, max_volume);
         slider.add_css_class("slider");
+        slider.set_hexpand(true);
         slider.connect_value_changed(move |slider| {
             if slider.has_css_class("dragging") {
                 // GTK will send values outside min/max range
