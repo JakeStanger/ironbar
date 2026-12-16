@@ -530,6 +530,7 @@ impl StreamUi {
         let max_volume = config.max_volume;
         slider.set_range(0.0, max_volume);
         slider.add_css_class("slider");
+        slider.set_hexpand(true);
         slider.connect_value_changed(move |slider| {
             if slider.has_css_class("dragging") {
                 // GTK will send values outside min/max range
@@ -665,21 +666,6 @@ fn update_source_mute(
     } else {
         &icons.mic_volume
     });
-}
-
-/// Check is the app is blacklisted
-///
-/// # Note
-///
-/// Works around the compiler not allowing `let Some` clauses in nested if conditions.
-fn is_app_blacklisted(app: &Option<Box<str>>, app_blacklist: &[Box<str>]) -> bool {
-    if let Some(app) = app
-        && app_blacklist.binary_search(app).is_ok()
-    {
-        true
-    } else {
-        false
-    }
 }
 
 impl Module<Button> for VolumeModule {
@@ -1004,7 +990,7 @@ impl Module<Button> for VolumeModule {
         source_output_container.add_css_class("source-output-box");
 
         container.append(&device_container);
-        if self.show_device_box {
+        if self.show_apps_box {
             let app_container = gtk::Box::new(Orientation::Vertical, 5);
             app_container.add_css_class("apps-box");
 
@@ -1070,7 +1056,10 @@ impl Module<Button> for VolumeModule {
                     Event::RemoveSink(name) => sink_ui.inner.remove_device(&name),
                     Event::RemoveSource(name) => source_ui.inner.remove_device(&name),
                     Event::AddInput(info) => {
-                        if is_app_blacklisted(&info.app, &app_blacklist)
+                        if info
+                            .app
+                            .as_ref()
+                            .is_some_and(|app| app_blacklist.binary_search(app).is_ok())
                             || stream_blacklist.binary_search(&info.desc).is_ok()
                         {
                             return;
@@ -1082,7 +1071,10 @@ impl Module<Button> for VolumeModule {
                         inputs.insert(index, input_ui);
                     }
                     Event::AddOutput(info) => {
-                        if is_app_blacklisted(&info.app, &app_blacklist)
+                        if info
+                            .app
+                            .as_ref()
+                            .is_some_and(|app| app_blacklist.binary_search(app).is_ok())
                             || stream_blacklist.binary_search(&info.desc).is_ok()
                         {
                             return;

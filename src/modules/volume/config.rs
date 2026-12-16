@@ -89,31 +89,31 @@ pub struct VolumeModule {
     /// Add `-muted` for when the sink or source is muted.
     pub(super) name_map: HashMap<Box<str>, String>,
 
-    /// Applications' input and output stream's names which should not be displayed in the popup menu.
-    /// Use the `app-box` displayed names.
+    /// Application input and output stream names which should not be displayed in the popup menu.
+    /// Use their names as they appear in the popup.
     ///
     /// # Example
     ///
     /// ```corn
-    /// { stream_blacklist = [ "MacBook Air J415 Speakers DSP Out", "Playback" ] }
+    /// { stream_blacklist = [ "MacBook Air J415 Speakers DSP Out" "Playback" ] }
     /// ```
     pub(super) stream_blacklist: Vec<Box<str>>,
 
     /// Applications which streams should not be displayed in the popup menu.
-    /// Use the application xdg entry names or binary names.
+    /// Use the application names in lowercase as display on your app launcher or binary names.
     ///
     /// # Example
     ///
     /// ```corn
-    /// { app_blacklist = ["firefox", "discord"] }
+    /// { app_blacklist = ["firefox" "discord"] }
     /// ```
     pub(super) app_blacklist: Vec<Box<str>>,
 
     /// Shows the streams for applications.
-    /// Set to `false` to hide applications audio streams from the volume widget.
+    /// Set to `false` to hide applications audio streams (sinks and sources) from the volume widget.
     ///
-    /// Overrides `show_sinks` and `show_sources`.
-    pub(super) show_device_box: bool,
+    /// Overrides `show_sinks` and `show_sources` in the application section.
+    pub(super) show_apps_box: bool,
 
     /// Sinks which should not be displayed in the selection menu.
     /// Use their names as they appear in the popup.
@@ -175,7 +175,7 @@ impl Default for VolumeModule {
             name_map: HashMap::new(),
             stream_blacklist: Vec::new(),
             app_blacklist: Vec::new(),
-            show_device_box: true,
+            show_apps_box: true,
             sink_blacklist: Vec::new(),
             source_blacklist: Vec::new(),
             truncate: None,
