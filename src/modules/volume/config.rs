@@ -89,16 +89,31 @@ pub struct VolumeModule {
     /// Add `-muted` for when the sink or source is muted.
     pub(super) name_map: HashMap<Box<str>, String>,
 
-    /// Applications' input and output names which should not be displayed in the popup menu.
+    /// Applications' input and output stream's names which should not be displayed in the popup menu.
     /// Use the `app-box` displayed names.
     ///
     /// # Example
     ///
     /// ```corn
-    /// { app_blacklist = [ "MacBook Air J415 Speakers DSP Out", "Vesktop", "Discord" ] }
+    /// { stream_blacklist = [ "MacBook Air J415 Speakers DSP Out", "Playback" ] }
     /// ```
-    /// Use the `app-box` displayed names.
+    pub(super) stream_blacklist: Vec<Box<str>>,
+
+    /// Applications which streams should not be displayed in the popup menu.
+    /// Use the application xdg entry names or binary names.
+    ///
+    /// # Example
+    ///
+    /// ```corn
+    /// { app_blacklist = ["firefox", "discord"] }
+    /// ```
     pub(super) app_blacklist: Vec<Box<str>>,
+
+    /// Shows the streams for applications.
+    /// Set to `false` to hide applications audio streams from the volume widget.
+    ///
+    /// Overrides `show_sinks` and `show_sources`.
+    pub(super) show_device_box: bool,
 
     // -- Common --
     /// Controls the truncation options of text displayed on the bar.
@@ -138,7 +153,9 @@ impl Default for VolumeModule {
             show_monitors: false,
             profiles: Profiles::default(),
             name_map: HashMap::new(),
+            stream_blacklist: Vec::new(),
             app_blacklist: Vec::new(),
+            show_device_box: true,
             truncate: None,
             truncate_popup: None,
             marquee: MarqueeMode::default(),
