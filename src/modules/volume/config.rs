@@ -95,7 +95,7 @@ pub struct VolumeModule {
     /// # Example
     ///
     /// ```corn
-    /// { stream_blacklist = [ "MacBook Air J415 Speakers DSP Out", "Playback" ] }
+    /// { stream_blacklist = [ "MacBook Air J415 Speakers DSP Out" "Playback" ] }
     /// ```
     pub(super) stream_blacklist: Vec<Box<str>>,
 
@@ -105,7 +105,7 @@ pub struct VolumeModule {
     /// # Example
     ///
     /// ```corn
-    /// { app_blacklist = ["firefox", "discord"] }
+    /// { app_blacklist = ["firefox" "discord"] }
     /// ```
     pub(super) app_blacklist: Vec<Box<str>>,
 
