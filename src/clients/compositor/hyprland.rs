@@ -657,7 +657,7 @@ mod tests {
             {"address": "second"}
         ]);
 
-        normalize_workspace_ids(&mut data).unwrap();
+        normalize_workspace_ids(&mut data).expect("workspace ID normalization should succeed");
 
         assert_eq!(data[0]["id"], 1);
         assert_eq!(data[1]["id"], -2);
