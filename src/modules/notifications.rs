@@ -3,6 +3,7 @@ use crate::clients::{Client, swaync};
 use crate::config::CommonConfig;
 use crate::image::IconButton;
 use crate::modules::{Module, ModuleInfo, ModuleParts, ModuleUpdateEvent, WidgetContext};
+use crate::popup::WIDGET_OPENED;
 use crate::{module_impl, spawn};
 use gtk::prelude::*;
 use gtk::{Align, Label, Overlay};
@@ -183,7 +184,14 @@ impl Module<Overlay> for NotificationsModule {
             ctx.send_spawn(UiEvent::ToggleVisibility);
         });
 
+        let widget = overlay.clone();
         context.subscribe().recv_glib(&button, move |button, ev| {
+            if ev.cc_open {
+                widget.add_css_class(WIDGET_OPENED);
+            } else {
+                widget.remove_css_class(WIDGET_OPENED);
+            }
+
             let icon = self.icons.icon(ev);
             button.set_label(icon);
 
