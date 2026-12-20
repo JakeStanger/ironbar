@@ -1,6 +1,7 @@
 use crate::channels::{AsyncSenderExt, BroadcastReceiverExt};
-use crate::clients::clipboard::{self, ClipboardEvent};
-use crate::clients::wayland::{ClipboardItem, ClipboardValue};
+use crate::clients::Client;
+use crate::clients::clipboard::{self, Event};
+use crate::clients::wayland::ClipboardValue;
 use crate::config::{CommonConfig, LayoutConfig, TruncateMode};
 use crate::gtk_helpers::IronbarPaintableExt;
 use crate::gtk_helpers::{IronbarLabelExt, encapsulate_vertical_viewport};
@@ -11,12 +12,13 @@ use crate::modules::{
 use crate::{module_impl, spawn};
 use gtk::gdk::{BUTTON_PRIMARY, Texture};
 use gtk::prelude::*;
-use gtk::{Button, CheckButton, ContentFit, GestureClick, Label, Orientation, Picture, Widget};
+use gtk::{Button, CheckButton, ContentFit, GestureClick, Label, Orientation, Picture};
+use indexmap::IndexMap;
 use serde::Deserialize;
-use std::collections::HashMap;
 use std::ops::Deref;
+use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
-use tracing::{debug, error};
+use tracing::{debug, error, warn};
 
 #[derive(Debug, Deserialize, Clone, PartialEq)]
 #[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
@@ -85,22 +87,14 @@ impl Default for ClipboardModule {
 }
 
 #[derive(Debug, Clone)]
-pub enum ControllerEvent {
-    Add(usize, ClipboardItem),
-    Remove(usize),
-    Activate(usize),
-    Deactivate,
-    Clear,
-}
-
-#[derive(Debug, Clone)]
 pub enum UIEvent {
     Copy(usize),
     Remove(usize),
+    Clear,
 }
 
 impl Module<Button> for ClipboardModule {
-    type SendMessage = ControllerEvent;
+    type SendMessage = Event;
     type ReceiveMessage = UIEvent;
 
     module_impl!("clipboard");
@@ -111,44 +105,55 @@ impl Module<Button> for ClipboardModule {
         context: &WidgetContext<Self::SendMessage, Self::ReceiveMessage>,
         mut rx: mpsc::Receiver<Self::ReceiveMessage>,
     ) -> color_eyre::Result<()> {
-        let max_items = self.max_items;
-
-        let tx = context.tx.clone();
-        let client = context.client::<clipboard::Client>();
+        let client = context.try_client::<clipboard::Client>()?;
+        client.request_capacity(self.max_items)?;
 
         // listen to clipboard events
-        spawn(async move {
-            let mut rx = client.subscribe(max_items);
+        {
+            let client = client.clone();
+            let mut rx = client.subscribe();
+            let tx = context.tx.clone();
 
-            while let Some(event) = rx.recv().await {
-                match event {
-                    ClipboardEvent::Add(item) => {
-                        let msg = match item.value.as_ref() {
-                            ClipboardValue::Other => ControllerEvent::Deactivate,
-                            _ => ControllerEvent::Add(item.id, item),
-                        };
-                        tx.send_update_spawn(msg);
+            spawn(async move {
+                match client.state().await {
+                    Ok(state) => {
+                        for item in state.items {
+                            tx.send_update(Event::Add(item)).await;
+                        }
+
+                        if let Some(item) = state.active {
+                            tx.send_update(Event::Activate(item)).await;
+                        }
                     }
-                    ClipboardEvent::Remove(id) => {
-                        tx.send_update_spawn(ControllerEvent::Remove(id));
-                    }
-                    ClipboardEvent::Activate(id) => {
-                        tx.send_update_spawn(ControllerEvent::Activate(id));
+                    Err(err) => error!("{err:?}"),
+                }
+
+                loop {
+                    match rx.recv().await {
+                        Ok(event) => tx.send_update(event).await,
+                        Err(RecvError::Lagged(count)) => {
+                            warn!("Clipboard module lagged behind by {count} events");
+                        }
+                        Err(RecvError::Closed) => {
+                            error!("Clipboard client unexpectedly closed");
+                            break;
+                        }
                     }
                 }
-            }
-
-            error!("Clipboard client unexpectedly closed");
-        });
-
-        let client = context.client::<clipboard::Client>();
+            });
+        }
 
         // listen to ui events
         spawn(async move {
             while let Some(event) = rx.recv().await {
-                match event {
+                let res = match event {
                     UIEvent::Copy(id) => client.copy(id),
                     UIEvent::Remove(id) => client.remove(id),
+                    UIEvent::Clear => client.clear(),
+                };
+
+                if let Err(err) = res {
+                    error!("{err:?}");
                 }
             }
         });
@@ -199,16 +204,16 @@ impl Module<Button> for ClipboardModule {
         );
         clear_button.add_css_class("btn-clear");
         clear_button.set_tooltip_text(Some("Clear clipboard history."));
-        clear_button.set_visible(self.show_clear_button);
+        clear_button.set_visible(false);
 
         let empty_label = Label::new(Some(&self.empty_label));
         container.append(&empty_label);
 
         {
-            let tx = context.tx.clone();
+            let tx = context.controller_tx.clone();
             clear_button.connect_clicked(move |_| {
                 debug!("Clearing clipboard history");
-                tx.send_update_spawn(ControllerEvent::Clear);
+                tx.send_spawn(UIEvent::Clear);
             });
         }
 
@@ -221,117 +226,122 @@ impl Module<Button> for ClipboardModule {
         let hidden_option = CheckButton::new();
         entries.append(&hidden_option);
 
-        let mut items = HashMap::new();
+        // the client's history is shared and may be larger than `max_items`,
+        // so the popup must limit what it shows
+        let mut items = IndexMap::<usize, (gtk::Box, CheckButton)>::new();
 
         context
             .subscribe()
             .recv_glib(&hidden_option, move |hidden_option, event| {
+                let activate = matches!(event, Event::Activate(_));
+
                 match event {
-                    ControllerEvent::Add(id, item) => {
-                        debug!("Adding new value with ID {}", id);
+                    Event::Add(item) | Event::Activate(item) => {
+                        let id = item.id;
 
-                        let row = gtk::Box::new(Orientation::Horizontal, 0);
-                        row.add_css_class("item");
+                        if !items.contains_key(&id) {
+                            debug!("Adding new value with ID {}", id);
 
-                        let button = match item.value.as_ref() {
-                            ClipboardValue::Text(value) => {
-                                let button = CheckButton::builder().group(hidden_option).build();
+                            let row = gtk::Box::new(Orientation::Horizontal, 0);
+                            row.add_css_class("item");
 
-                                let label = Label::new(Some(value));
-                                label.set_xalign(0.1);
-                                button.set_child(Some(&label));
-
-                                if let Some(truncate) = self.truncate {
-                                    label.truncate(truncate);
-                                }
-
-                                button.add_css_class("text");
-                                button
-                            }
-                            ClipboardValue::Image(bytes) => match Texture::from_bytes(bytes) {
-                                Ok(texture) => {
-                                    let texture =
-                                        texture.scale(self.image_max_width, self.image_max_height);
-
-                                    let image = Picture::new();
-                                    image.set_content_fit(ContentFit::ScaleDown);
-                                    image.set_paintable(texture.as_ref());
-
+                            let button = match item.value.as_ref() {
+                                ClipboardValue::Text(value) => {
                                     let button =
                                         CheckButton::builder().group(hidden_option).build();
-                                    button.set_child(Some(&image));
-                                    button.add_css_class("image");
 
+                                    let label = Label::new(Some(value));
+                                    label.set_xalign(0.1);
+                                    button.set_child(Some(&label));
+
+                                    if let Some(truncate) = self.truncate {
+                                        label.truncate(truncate);
+                                    }
+
+                                    button.add_css_class("text");
                                     button
                                 }
-                                Err(err) => {
-                                    error!("{err:?}");
-                                    return;
-                                }
-                            },
-                            ClipboardValue::Other => unreachable!(),
-                        };
+                                ClipboardValue::Image(bytes) => match Texture::from_bytes(bytes) {
+                                    Ok(texture) => {
+                                        let texture = texture
+                                            .scale(self.image_max_width, self.image_max_height);
 
-                        button.add_css_class("btn");
-                        button.set_active(true); // if just added, should be on clipboard
+                                        let image = Picture::new();
+                                        image.set_content_fit(ContentFit::ScaleDown);
+                                        image.set_paintable(texture.as_ref());
 
-                        button.set_widget_name(&format!("copy-{id}"));
+                                        let button =
+                                            CheckButton::builder().group(hidden_option).build();
+                                        button.set_child(Some(&image));
+                                        button.add_css_class("image");
 
-                        {
-                            let tx = context.controller_tx.clone();
-                            let button2 = button.clone();
+                                        button
+                                    }
+                                    Err(err) => {
+                                        error!("{err:?}");
+                                        return;
+                                    }
+                                },
+                                ClipboardValue::Other => unreachable!(),
+                            };
 
-                            let event_handler =
-                                GestureClick::builder().button(BUTTON_PRIMARY).build();
+                            button.add_css_class("btn");
+                            {
+                                let tx = context.controller_tx.clone();
 
-                            event_handler.connect_pressed(move |_, _, _, _| {
-                                let id = get_button_id(&button2)
-                                    .expect("Failed to get id from button name");
+                                let event_handler =
+                                    GestureClick::builder().button(BUTTON_PRIMARY).build();
 
-                                debug!("Copying item with id: {id}");
-                                tx.send_spawn(UIEvent::Copy(id));
-                            });
+                                event_handler.connect_pressed(move |_, _, _, _| {
+                                    debug!("Copying item with id: {id}");
+                                    tx.send_spawn(UIEvent::Copy(id));
+                                });
 
-                            button.add_controller(event_handler);
-                        }
+                                button.add_controller(event_handler);
+                            }
 
-                        let remove_button = Button::with_label("x");
-                        remove_button.set_widget_name(&format!("remove-{id}"));
-                        remove_button.add_css_class("btn-remove");
+                            let remove_button = Button::with_label("x");
+                            remove_button.add_css_class("btn-remove");
 
-                        {
-                            let tx = context.controller_tx.clone();
-                            let entries = entries.clone();
-                            let row = row.clone();
+                            {
+                                let tx = context.controller_tx.clone();
 
-                            remove_button.connect_clicked(move |button| {
-                                let id = get_button_id(button)
-                                    .expect("Failed to get id from button name");
+                                remove_button.connect_clicked(move |_| {
+                                    debug!("Removing item with id: {id}");
+                                    tx.send_spawn(UIEvent::Remove(id));
+                                });
+                            }
 
-                                debug!("Removing item with id: {id}");
-                                tx.send_spawn(UIEvent::Remove(id));
+                            row.prepend(&button);
+                            row.append(&remove_button);
+                            button.set_hexpand(true);
 
+                            entries.prepend(&row);
+
+                            items.insert(id, (row, button));
+
+                            if items.len() > self.max_items
+                                && let Some((id, (row, _))) = items.shift_remove_index(0)
+                            {
+                                debug!("Removing oldest option with ID {id}");
                                 entries.remove(&row);
-                            });
+                            }
+
+                            empty_label.set_visible(items.is_empty());
+
+                            if self.show_clear_button {
+                                clear_button_ui.set_visible(!items.is_empty());
+                            }
                         }
 
-                        row.prepend(&button);
-                        row.append(&remove_button);
-                        button.set_hexpand(true);
-
-                        entries.prepend(&row);
-
-                        items.insert(id, (row, button));
-
-                        empty_label.set_visible(false);
-
-                        if self.show_clear_button {
-                            clear_button_ui.set_visible(true);
+                        if activate && let Some((_, button)) = items.get(&id) {
+                            debug!("Activating option with ID {id}");
+                            button.set_active(true);
                         }
                     }
-                    ControllerEvent::Remove(id) => {
+                    Event::Remove(id) => {
                         debug!("Removing option with ID {id}");
-                        let row = items.remove(&id);
+                        let row = items.shift_remove(&id);
                         if let Some((row, button)) = row {
                             if button.is_active() {
                                 hidden_option.set_active(true);
@@ -346,28 +356,9 @@ impl Module<Button> for ClipboardModule {
                             clear_button_ui.set_visible(!items.is_empty());
                         }
                     }
-                    ControllerEvent::Activate(id) => {
-                        debug!("Activating option with ID {id}");
-
-                        hidden_option.set_active(false);
-                        let row = items.get(&id);
-                        if let Some((_, button)) = row {
-                            button.set_active(true);
-                        }
-                    }
-                    ControllerEvent::Deactivate => {
+                    Event::Deactivate => {
                         debug!("Deactivating current option");
                         hidden_option.set_active(true);
-                    }
-                    ControllerEvent::Clear => {
-                        for (id, (row, _button)) in items.drain() {
-                            context.controller_tx.send_spawn(UIEvent::Remove(id));
-                            entries.remove(&row);
-                        }
-
-                        hidden_option.set_active(true);
-                        empty_label.set_visible(true);
-                        clear_button_ui.set_visible(false);
                     }
                 }
             });
@@ -376,18 +367,4 @@ impl Module<Button> for ClipboardModule {
 
         Some(container)
     }
-}
-
-/// Gets the ID from a widget's name.
-///
-/// This expects the button name to be
-/// in the format `<purpose>-<id>`.
-fn get_button_id<W>(button_wrapper: &W) -> Option<usize>
-where
-    W: IsA<Widget>,
-{
-    button_wrapper
-        .widget_name()
-        .split_once('-')
-        .and_then(|(_, id)| id.parse().ok())
 }

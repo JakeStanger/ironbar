@@ -236,6 +236,7 @@ Currently supported clients:
 - `ironbar.clients.upower`
 - `ironbar.clients.power_profiles`
 - `ironbar.clients.bluetooth`
+- `ironbar.clients.clipboard`
 - `ironbar.clients.libinput(seat)`
 - `ironbar.clients.sysinfo`
 

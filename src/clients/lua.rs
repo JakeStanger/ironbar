@@ -49,6 +49,8 @@ impl UserData for LuaClients {
                 "power_profiles" => power_profiles,
                 #[cfg(feature = "bluetooth")]
                 "bluetooth" => bluetooth,
+                #[cfg(feature = "clipboard")]
+                "clipboard" => clipboard,
                 #[cfg(feature = "sys_info")]
                 "sysinfo" => sys_info,
             })
