@@ -74,6 +74,7 @@ impl Bar {
         ironbar: Rc<Ironbar>,
     ) -> Self {
         let window = ApplicationWindow::builder().application(app).build();
+        window.set_resizable(config.anchor_to_edges);
 
         let name = config
             .name
@@ -304,6 +305,7 @@ impl Bar {
             let orientation = config.position.orientation();
 
             self.position = config.position;
+            self.window.set_resizable(config.anchor_to_edges);
             self.set_position(&self.window, config.anchor_to_edges);
 
             self.content.set_orientation(orientation);
