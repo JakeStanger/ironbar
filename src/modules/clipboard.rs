@@ -54,6 +54,16 @@ pub struct ClipboardModule {
     /// Note this only applies to image-type icons.
     clear_button_icon_size: i32,
 
+    /// Maximum height for the popup.
+    popup_height: Option<i32>,
+
+    /// Set the maximum width of an item in characters.
+    /// Characters beyond this limit will be truncated. It applies per line in each item.
+    max_char_width: Option<i32>,
+
+    /// Closes the popup upon copying an entry.
+    close_on_copy: bool,
+
     // -- Common --
     /// The truncation options to apply to each entry in the clipboard history.
     truncate: Option<TruncateMode>,
@@ -80,6 +90,9 @@ impl Default for ClipboardModule {
             show_clear_button: true,
             clear_button_icon: "🗑".to_string(),
             clear_button_icon_size: 32,
+            popup_height: None,
+            max_char_width: None,
+            close_on_copy: true,
         }
     }
 }
@@ -141,13 +154,20 @@ impl Module<Button> for ClipboardModule {
             error!("Clipboard client unexpectedly closed");
         });
 
+        let tx = context.tx.clone();
         let client = context.client::<clipboard::Client>();
+        let close_on_copy = self.close_on_copy;
 
         // listen to ui events
         spawn(async move {
             while let Some(event) = rx.recv().await {
                 match event {
-                    UIEvent::Copy(id) => client.copy(id),
+                    UIEvent::Copy(id) => {
+                        client.copy(id);
+                        if close_on_copy {
+                            tx.send_spawn(ModuleUpdateEvent::ClosePopup);
+                        }
+                    }
                     UIEvent::Remove(id) => client.remove(id),
                 }
             }
@@ -216,7 +236,7 @@ impl Module<Button> for ClipboardModule {
         let clear_button_ui = clear_button.clone();
 
         let entries = gtk::Box::new(Orientation::Vertical, 5);
-        encapsulate_vertical_viewport(&container, &entries, None, None);
+        encapsulate_vertical_viewport(&container, &entries, self.popup_height, None);
 
         let hidden_option = CheckButton::new();
         entries.append(&hidden_option);
@@ -243,6 +263,9 @@ impl Module<Button> for ClipboardModule {
 
                                 if let Some(truncate) = self.truncate {
                                     label.truncate(truncate);
+                                }
+                                if let Some(char_limit) = self.max_char_width {
+                                    label.set_max_width_chars(char_limit);
                                 }
 
                                 button.add_css_class("text");
