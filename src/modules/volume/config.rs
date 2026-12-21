@@ -89,6 +89,52 @@ pub struct VolumeModule {
     /// Add `-muted` for when the sink or source is muted.
     pub(super) name_map: HashMap<Box<str>, String>,
 
+    /// Application input and output stream names which should not be displayed in the popup menu.
+    /// Use their names as they appear in the popup.
+    ///
+    /// # Example
+    ///
+    /// ```corn
+    /// { stream_blacklist = [ "MacBook Air J415 Speakers DSP Out" "Playback" ] }
+    /// ```
+    pub(super) stream_blacklist: Vec<Box<str>>,
+
+    /// Applications which streams should not be displayed in the popup menu.
+    /// Use the application names in lowercase as display on your app launcher or binary names.
+    ///
+    /// # Example
+    ///
+    /// ```corn
+    /// { app_blacklist = ["firefox" "discord"] }
+    /// ```
+    pub(super) app_blacklist: Vec<Box<str>>,
+
+    /// Shows the streams for applications.
+    /// Set to `false` to hide applications audio streams (sinks and sources) from the volume widget.
+    ///
+    /// Overrides `show_sinks` and `show_sources` in the application section.
+    pub(super) show_apps_box: bool,
+
+    /// Sinks which should not be displayed in the selection menu.
+    /// Use their names as they appear in the popup.
+    ///
+    /// # Example
+    ///
+    /// ```corn
+    /// sink_blacklist = ["Scarlett Solo 4th Gen Headphones / Line 1-2"]
+    /// ```
+    pub(super) sink_blacklist: Vec<Box<str>>,
+
+    /// Source which should not be displayed in the selection menu.
+    /// Use their names as they appear in the popup.
+    ///
+    /// # Example
+    ///
+    /// ```corn
+    /// source_blacklist = ["Scarlett Solo 4th Gen Input 2 Mic"]
+    /// ```
+    pub(super) source_blacklist: Vec<Box<str>>,
+
     // -- Common --
     /// Controls the truncation options of text displayed on the bar.
     pub(crate) truncate: Option<TruncateMode>,
@@ -127,6 +173,11 @@ impl Default for VolumeModule {
             show_monitors: false,
             profiles: Profiles::default(),
             name_map: HashMap::new(),
+            stream_blacklist: Vec::new(),
+            app_blacklist: Vec::new(),
+            show_apps_box: true,
+            sink_blacklist: Vec::new(),
+            source_blacklist: Vec::new(),
             truncate: None,
             truncate_popup: None,
             marquee: MarqueeMode::default(),

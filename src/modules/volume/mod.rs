@@ -16,8 +16,9 @@ use tracing::trace;
 
 use crate::channels::{AsyncSenderExt, BroadcastReceiverExt};
 use crate::clients::volume::{self, Event, Sink, SinkInput, Source, SourceOutput, VolumeLevels};
-use crate::config::{ModuleOrientation, ProfileUpdateEvent};
+use crate::config::{ModuleOrientation, ProfileUpdateEvent, default};
 use crate::gtk_helpers::{IronbarLabelExt, OverflowLabel};
+use crate::image::IconLabel;
 use crate::modules::{
     Module, ModuleInfo, ModuleParts, ModulePopup, ModuleUpdateEvent, PopupButton, WidgetContext,
 };
@@ -127,7 +128,8 @@ impl From<Sink> for Device {
 #[derive(Debug, Clone)]
 struct Stream {
     index: u32,
-    name: String,
+    desc: Box<str>,
+    app: Option<Box<str>>,
     volume: VolumeLevels,
     muted: bool,
     can_set_volume: bool,
@@ -137,7 +139,8 @@ impl From<SourceOutput> for Stream {
     fn from(source_output: SourceOutput) -> Stream {
         Stream {
             index: source_output.index,
-            name: source_output.name,
+            desc: source_output.desc,
+            app: source_output.app,
             volume: source_output.volume,
             muted: source_output.muted,
             can_set_volume: source_output.can_set_volume,
@@ -149,7 +152,8 @@ impl From<SinkInput> for Stream {
     fn from(sink_input: SinkInput) -> Stream {
         Stream {
             index: sink_input.index,
-            name: sink_input.name,
+            desc: sink_input.desc,
+            app: sink_input.app,
             volume: sink_input.volume,
             muted: sink_input.muted,
             can_set_volume: sink_input.can_set_volume,
@@ -235,19 +239,25 @@ impl DeviceUi {
         }
         container.append(&selector);
 
-        let slider = match config.source_slider_orientation {
-            ModuleOrientation::Horizontal => Scale::builder()
-                .orientation(Orientation::Horizontal)
-                .build(),
-            ModuleOrientation::Vertical => Scale::builder()
-                .orientation(Orientation::Vertical)
-                .height_request(100)
-                .inverted(true)
-                .build(),
+        let (slider, volume_controls) = match config.source_slider_orientation {
+            ModuleOrientation::Horizontal => (
+                Scale::builder()
+                    .orientation(Orientation::Horizontal)
+                    .build(),
+                Some(gtk::Box::new(Orientation::Horizontal, 0)),
+            ),
+            ModuleOrientation::Vertical => (
+                Scale::builder()
+                    .orientation(Orientation::Vertical)
+                    .height_request(100)
+                    .inverted(true)
+                    .build(),
+                None,
+            ),
         };
         slider.set_range(0.0, config.max_volume);
+        slider.set_hexpand(true);
         slider.add_css_class("slider");
-        container.append(&slider);
         {
             let tx = context.controller_tx.clone();
             let max_volume = config.max_volume;
@@ -265,7 +275,6 @@ impl DeviceUi {
 
         let btn_mute = ToggleButton::new();
         btn_mute.add_css_class("btn-mute");
-        container.append(&btn_mute);
         {
             let tx = context.controller_tx.clone();
             let selector = selector.clone();
@@ -275,6 +284,15 @@ impl DeviceUi {
                     tx.send_spawn((callbacks.button_notify_fn)(item.key(), muted));
                 };
             });
+        }
+
+        if let Some(volume_controls) = volume_controls {
+            volume_controls.append(&btn_mute);
+            volume_controls.append(&slider);
+            container.append(&volume_controls);
+        } else {
+            container.append(&slider);
+            container.append(&btn_mute);
         }
 
         let mut manager = config
@@ -483,18 +501,36 @@ impl StreamUi {
         let index = stream.index;
 
         let container = gtk::Box::new(Orientation::Vertical, 0);
+        let volume_controls = gtk::Box::new(Orientation::Horizontal, 0);
+        let app_info = gtk::Box::new(Orientation::Horizontal, 0);
         container.add_css_class("app-box");
 
-        let title_label =
-            OverflowLabel::new(Label::new(None), config.truncate_popup, &config.marquee);
+        let title_label = OverflowLabel::new(
+            Label::new(Some(&stream.desc)),
+            config.truncate_popup,
+            &config.marquee,
+        );
         title_label.label().add_css_class("title");
-        container.append(title_label.widget());
+
+        if let Some(app) = stream.app.clone() {
+            let mut icon_name = String::from("icon:");
+            icon_name.push_str(&app);
+            let icon = IconLabel::new(
+                &icon_name,
+                default::IconSize::Small as i32,
+                &context.ironbar.image_provider(),
+            );
+            app_info.append(&*icon);
+        }
+        app_info.append(title_label.widget());
+        container.append(&app_info);
 
         let tx = context.controller_tx.clone();
         let slider = Scale::builder().sensitive(stream.can_set_volume).build();
         let max_volume = config.max_volume;
         slider.set_range(0.0, max_volume);
         slider.add_css_class("slider");
+        slider.set_hexpand(true);
         slider.connect_value_changed(move |slider| {
             if slider.has_css_class("dragging") {
                 // GTK will send values outside min/max range
@@ -511,8 +547,9 @@ impl StreamUi {
             tx.send_spawn(button_notify_fn(index, muted));
         });
 
-        container.append(&slider);
-        container.append(&btn_mute);
+        volume_controls.append(&btn_mute);
+        volume_controls.append(&slider);
+        container.append(&volume_controls);
 
         let mut manager = config.profiles.attach(&btn_mute, profile_update_fn);
         let mut ui = Self {
@@ -528,9 +565,9 @@ impl StreamUi {
     }
 
     fn update_stream(&mut self, stream: Stream) {
-        if self.label_raw != stream.name {
-            self.title_label.set_label_escaped(&stream.name);
-            self.label_raw = stream.name;
+        if *self.label_raw.as_str() != *stream.desc {
+            self.title_label.set_label_escaped(&stream.desc);
+            self.label_raw = stream.desc.to_string();
         }
 
         if !self.slider.has_css_class("dragging") {
@@ -639,6 +676,10 @@ impl Module<Button> for VolumeModule {
 
     fn on_create(&mut self) {
         self.profiles.setup_defaults(config::default_profiles());
+        self.stream_blacklist.sort();
+        self.app_blacklist.sort();
+        self.sink_blacklist.sort();
+        self.source_blacklist.sort();
     }
 
     fn spawn_controller(
@@ -948,19 +989,21 @@ impl Module<Button> for VolumeModule {
         let source_output_container = gtk::Box::new(Orientation::Vertical, 5);
         source_output_container.add_css_class("source-output-box");
 
-        let app_container = gtk::Box::new(Orientation::Vertical, 5);
-        app_container.add_css_class("apps-box");
-
-        if self.show_sinks {
-            app_container.append(&sink_input_container);
-        }
-
-        if self.show_sources {
-            app_container.append(&source_output_container);
-        }
-
         container.append(&device_container);
-        container.append(&app_container);
+        if self.show_apps_box {
+            let app_container = gtk::Box::new(Orientation::Vertical, 5);
+            app_container.add_css_class("apps-box");
+
+            if self.show_sinks {
+                app_container.append(&sink_input_container);
+            }
+
+            if self.show_sources {
+                app_container.append(&source_output_container);
+            }
+
+            container.append(&app_container);
+        }
 
         let mut inputs = HashMap::new();
         let mut outputs = HashMap::new();
@@ -977,6 +1020,10 @@ impl Module<Button> for VolumeModule {
             device_container.append(&source_ui.inner.container);
         }
 
+        let stream_blacklist = self.stream_blacklist.clone();
+        let app_blacklist = self.app_blacklist.clone();
+        let sink_blacklist = self.sink_blacklist.clone();
+        let source_blacklist = self.source_blacklist.clone();
         context
             .subscribe()
             .recv_glib(&sink_input_container, move |input_container, event| {
@@ -985,19 +1032,54 @@ impl Module<Button> for VolumeModule {
                 match event {
                     Event::SetDefaultSink(name) => sink_ui.inner.set_default_device_name(name),
                     Event::SetDefaultSource(name) => source_ui.inner.set_default_device_name(name),
-                    Event::AddSink(info) => sink_ui.add_sink(info),
-                    Event::AddSource(info) => source_ui.add_source(info),
+                    Event::AddSink(info) => {
+                        if sink_blacklist
+                            .binary_search(&Box::from(info.description.as_str()))
+                            .is_ok()
+                        {
+                            return;
+                        }
+                        sink_ui.add_sink(info)
+                    }
+                    Event::AddSource(info) => {
+                        if source_blacklist
+                            .binary_search(&Box::from(info.description.as_str()))
+                            .is_ok()
+                        {
+                            return;
+                        }
+
+                        source_ui.add_source(info)
+                    }
                     Event::UpdateSink(info) => sink_ui.update_sink(info),
                     Event::UpdateSource(info) => source_ui.update_source(info),
                     Event::RemoveSink(name) => sink_ui.inner.remove_device(&name),
                     Event::RemoveSource(name) => source_ui.inner.remove_device(&name),
                     Event::AddInput(info) => {
+                        if info
+                            .app
+                            .as_ref()
+                            .is_some_and(|app| app_blacklist.binary_search(app).is_ok())
+                            || stream_blacklist.binary_search(&info.desc).is_ok()
+                        {
+                            return;
+                        }
+
                         let index = info.index;
                         let input_ui = SinkInputUi::new(info, &self, &context);
                         input_container.append(&input_ui.inner.container);
                         inputs.insert(index, input_ui);
                     }
                     Event::AddOutput(info) => {
+                        if info
+                            .app
+                            .as_ref()
+                            .is_some_and(|app| app_blacklist.binary_search(app).is_ok())
+                            || stream_blacklist.binary_search(&info.desc).is_ok()
+                        {
+                            return;
+                        }
+
                         let index = info.index;
                         let output_ui = SourceOutputUi::new(info, &self, &context);
                         source_output_container.append(&output_ui.inner.container);
@@ -1009,6 +1091,7 @@ impl Module<Button> for VolumeModule {
                         }
                     }
                     Event::UpdateOutput(info) => {
+                        tracing::info!("update: {info:?}");
                         if let Some(ui) = outputs.get_mut(&info.index) {
                             ui.update_source_output(info);
                         }

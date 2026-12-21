@@ -11,7 +11,8 @@ use tracing::{debug, instrument};
 #[derive(Debug, Clone)]
 pub struct SourceOutput {
     pub index: u32,
-    pub name: String,
+    pub desc: Box<str>,
+    pub app: Option<Box<str>>,
     pub volume: VolumeLevels,
     pub muted: bool,
 
@@ -20,13 +21,30 @@ pub struct SourceOutput {
 
 impl From<&SourceOutputInfo<'_>> for SourceOutput {
     fn from(value: &SourceOutputInfo) -> Self {
+        let mut desc = value.name.as_ref().map(ToString::to_string);
+        let app = value
+            .proplist
+            .get_str("node.name")
+            .or_else(|| value.proplist.get_str("application.process.binary"))
+            .or_else(|| value.proplist.get_str("application.name"))
+            .map(|s| s.to_lowercase());
+
+        if desc.is_none()
+            || desc.as_ref().is_some_and(|s| s.starts_with("audio stream"))
+            || desc
+                .as_ref()
+                .is_some_and(|s| s.starts_with("Playback Stream"))
+        {
+            desc = app.clone();
+        }
+
         Self {
             index: value.index,
-            name: value
-                .name
-                .as_ref()
-                .map(ToString::to_string)
-                .unwrap_or_default(),
+            desc: Box::from(
+                desc.unwrap_or_else(|| format!("input {}", value.index))
+                    .as_str(),
+            ),
+            app: app.map(|s| Box::from(s.as_str())),
             muted: value.mute,
             volume: value.volume.into(),
             can_set_volume: value.has_volume && value.volume_writable,
