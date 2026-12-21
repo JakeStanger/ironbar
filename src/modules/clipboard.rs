@@ -61,6 +61,9 @@ pub struct ClipboardModule {
     /// Characters beyond this limit will be truncated. It applies per line in each item.
     max_char_width: Option<i32>,
 
+    /// Closes the popup upon copying an entry.
+    close_on_copy: bool,
+
     // -- Common --
     /// The truncation options to apply to each entry in the clipboard history.
     truncate: Option<TruncateMode>,
@@ -89,6 +92,7 @@ impl Default for ClipboardModule {
             clear_button_icon_size: 32,
             popup_height: None,
             max_char_width: None,
+            close_on_copy: true,
         }
     }
 }
@@ -150,13 +154,20 @@ impl Module<Button> for ClipboardModule {
             error!("Clipboard client unexpectedly closed");
         });
 
+        let tx = context.tx.clone();
         let client = context.client::<clipboard::Client>();
+        let close_on_copy = self.close_on_copy;
 
         // listen to ui events
         spawn(async move {
             while let Some(event) = rx.recv().await {
                 match event {
-                    UIEvent::Copy(id) => client.copy(id),
+                    UIEvent::Copy(id) => {
+                        client.copy(id);
+                        if close_on_copy {
+                            tx.send_spawn(ModuleUpdateEvent::ClosePopup);
+                        }
+                    }
                     UIEvent::Remove(id) => client.remove(id),
                 }
             }
