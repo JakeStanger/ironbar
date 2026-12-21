@@ -54,8 +54,11 @@ pub struct ClipboardModule {
     /// Note this only applies to image-type icons.
     clear_button_icon_size: i32,
 
-    /// Maximum height for the popup.
-    popup_height: Option<i32>,
+    /// The maximum height for the popup, in pixels.
+    /// 
+    /// If the popup contents exceeds this height, it will scroll. 
+    // Leave unset to use the screen height.
+    max_popup_height: Option<i32>,
 
     /// Set the maximum width of an item in characters.
     /// Characters beyond this limit will be truncated. It applies per line in each item.
