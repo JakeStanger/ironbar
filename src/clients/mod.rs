@@ -139,8 +139,6 @@ pub struct Clients {
     hyprland: Option<Arc<compositor::hyprland::Client>>,
     #[cfg(feature = "bindmode")]
     bindmode: Option<Arc<dyn compositor::BindModeClient>>,
-    #[cfg(feature = "clipboard")]
-    clipboard: Option<Arc<clipboard::Client>>,
     #[cfg(feature = "inhibit")]
     inhibit: Option<Arc<inhibit::Client>>,
     #[cfg(feature = "keyboard")]
@@ -214,12 +212,14 @@ impl Clients {
     }
 
     #[cfg(feature = "clipboard")]
-    pub fn clipboard(&mut self) -> Arc<clipboard::Client> {
+    pub fn clipboard(&mut self) -> ClientResult<clipboard::Client> {
         let wayland = self.wayland();
 
-        self.clipboard
-            .get_or_insert_with(|| Arc::new(clipboard::Client::new(wayland)))
-            .clone()
+        let client = await_sync(async move {
+            self.get_or_init(None, || clipboard::Client::new(wayland))
+                .await
+        });
+        client.map_err(Into::into)
     }
 
     #[cfg(feature = "inhibit")]

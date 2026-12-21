@@ -51,3 +51,63 @@ Supports plain text and images.
 | `.popup-clipboard .item .btn-remove` | Clipboard row item remove button.                    |
 
 For more information on styling, please see the [styling guide](/guides/styling-guide).
+
+## Lua API
+
+> [!WARNING]
+> The clipboard may contain sensitive information, such as passwords.
+> Take care when logging or storing its contents.
+
+### `<client>:state()`
+
+Returns the clipboard history:
+
+- `state.items` - A table of items, oldest first.
+- `state.active` - The item currently on the clipboard, or `nil` if it is not in the history.
+
+Each item has the following fields:
+
+- `<item>.id` - The unique ID of the item.
+- `<item>.mime_type` - The MIME type of the item, for example `text/plain` or `image/png`.
+- `<item>.value` - The text, or raw image data, as a string.
+
+The history holds as many items as the largest `max_items` across all clipboard modules,
+or 10 if there are none.
+
+### `<client>:subscribe(cb)`
+
+Sends an event each time the clipboard or its history changes.
+
+- `ev.kind` - The type of event, from the table below.
+- `ev.id` - The ID of the affected item, if any.
+- `ev.item` - The affected item. Only present for `add` and `activate`.
+
+| Kind         | Description                                                                |
+|--------------|----------------------------------------------------------------------------|
+| `add`        | A new item was copied. This is followed by an `activate` event.            |
+| `activate`   | An item in the history is now on the clipboard.                            |
+| `remove`     | An item was removed from the history.                                      |
+| `deactivate` | Something unsupported was copied, so no item is active.                    |
+
+```lua
+local clipboard = ironbar.clients.clipboard
+
+clipboard:subscribe(function(ev)
+    if ev.kind == "add" then
+        print("copied a new " .. ev.item.mime_type .. " item")
+    end
+end)
+```
+
+### `<client>:copy(id)`
+
+Copies an item from the history back to the clipboard.
+Raises an error if there is no item with that ID.
+
+### `<client>:remove(id)`
+
+Removes an item from the history. This does not clear the system clipboard.
+
+### `<client>:clear()`
+
+Removes all items from the history. This does not clear the system clipboard.
