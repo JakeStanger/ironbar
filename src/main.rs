@@ -5,24 +5,10 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::env;
 use std::future::Future;
-#[cfg(not(feature = "cli"))]
-use std::path::PathBuf;
 use std::process::exit;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock, mpsc};
-
-#[cfg(feature = "cli")]
-use clap::Parser;
-use color_eyre::{Report, Result};
-use gtk::Application;
-use gtk::gdk::{Display, Monitor};
-use gtk::prelude::*;
-use smithay_client_toolkit::output::OutputInfo;
-use tokio::runtime::Runtime;
-use tokio::sync::oneshot::Sender;
-use tokio::task::{JoinHandle, block_in_place};
-use tracing::{debug, error, info};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 
 use crate::bar::{Bar, create_bar};
 use crate::channels::SyncSenderExt;
@@ -30,27 +16,37 @@ use crate::clients::Clients;
 use crate::clients::outputs::MonitorState;
 use crate::config::{Config, ConfigSource, CssSource, MonitorConfig, hot_reload, resolve_sources};
 use crate::desktop_file::DesktopFiles;
-use crate::error::ExitCode;
-#[cfg(any(feature = "ipc", feature = "cairo"))]
+#[cfg(any(feature = "ipc", feature = "lua"))]
 use crate::ironvar::VariableManager;
+#[cfg(feature = "lua")]
+use crate::lua::LuaEngine;
 use crate::style::load_css;
+use color_eyre::{Report, Result};
+use gtk::Application;
+use gtk::gdk::{Display, Monitor};
+use gtk::prelude::*;
+use ironbar_core::error::ExitCode;
+use smithay_client_toolkit::output::OutputInfo;
+use tokio::runtime::Runtime;
+use tokio::sync::oneshot::Sender;
+use tokio::task::{JoinHandle, block_in_place};
+use tracing::{debug, error, info};
 
 mod bar;
 mod channels;
-#[cfg(feature = "cli")]
-mod cli;
 mod clients;
 mod config;
 mod desktop_file;
 mod dynamic_value;
-mod error;
 mod gtk_helpers;
 mod image;
 #[cfg(feature = "ipc")]
 mod ipc;
-#[cfg(any(feature = "ipc", feature = "cairo"))]
+#[cfg(any(feature = "ipc", feature = "lua"))]
 mod ironvar;
 mod logging;
+#[cfg(feature = "lua")]
+mod lua;
 mod macros;
 mod modules;
 mod popup;
@@ -66,9 +62,11 @@ fn main() {
     cfg_select! {
         feature = "cli" => {run_with_args();}
         _ => {
+            use std::path::PathBuf;
+
             let (config_source, css_source) = resolve_sources(
-                env::var("IRONBAR_CONFIG").map(PathBuf::from).ok().map(config::ConfigLocation::Custom),
-                env::var("IRONBAR_CSS").map(PathBuf::from).ok().map(config::ConfigLocation::Custom),
+                env::var("IRONBAR_CONFIG").map(PathBuf::from).ok().map(ironbar_core::config::ConfigLocation::Custom),
+                env::var("IRONBAR_CSS").map(PathBuf::from).ok().map(ironbar_core::config::ConfigLocation::Custom),
             );
             start_ironbar(false, config_source, css_source);
         }
@@ -77,7 +75,9 @@ fn main() {
 
 #[cfg(feature = "cli")]
 fn run_with_args() {
-    let args = cli::Args::parse();
+    use ironbar_args::Parser;
+
+    let args = ironbar_args::Args::parse();
 
     #[cfg(feature = "extras")]
     if args.print_schema {
@@ -90,44 +90,16 @@ fn run_with_args() {
     }
 
     #[cfg(feature = "extras")]
-    if let Some(shell) = args.print_completions {
-        use clap::CommandFactory;
-
-        let mut cmd = cli::Args::command();
-        let name = cmd.get_name().to_string();
-        clap_complete::generate(
-            clap_complete::Shell::from(shell),
-            &mut cmd,
-            name,
-            &mut std::io::stdout(),
+    if args.print_ipc_schema {
+        let schema = schemars::schema_for!(ironbar_ipc_types::Command);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&schema).expect("to be serializable")
         );
         return;
     }
 
     match args.command {
-        Some(command) => {
-            if args.debug {
-                eprintln!("REQUEST: {command:?}");
-            }
-
-            let rt = create_runtime();
-            rt.block_on(async move {
-                let ipc = ipc::Ipc::new();
-                match ipc.send(command, args.debug).await {
-                    Ok(res) => {
-                        if args.debug {
-                            eprintln!("RESPONSE: {res:?}");
-                        }
-
-                        cli::handle_response(res, args.format.unwrap_or_default());
-                    }
-                    Err(err) => {
-                        error!("{err:#}");
-                        exit(ExitCode::IpcResponseError as i32)
-                    }
-                }
-            });
-        }
         #[cfg(feature = "config")]
         None if args.validate_config > 0 => {
             let _guard = logging::install_logging(args.debug);
@@ -150,38 +122,59 @@ fn run_with_args() {
             let (config_source, css_source) = resolve_sources(args.config, args.theme);
             start_ironbar(args.debug, config_source, css_source);
         }
+        Some(_) => {
+            error!("ipc command should be sent to the cli executable");
+            exit(ExitCode::CliError as i32)
+        }
     }
 }
 
 #[derive(Debug)]
 pub struct Ironbar {
     bars: Rc<RefCell<Vec<Bar>>>,
-    clients: Rc<RefCell<Clients>>,
+    clients: Arc<Mutex<Clients>>,
     config: Rc<RefCell<Config>>,
     css_source: Rc<CssSource>,
     config_source: ConfigSource,
     scripts: Rc<RefCell<HashMap<String, Sender<()>>>>,
     desktop_files: DesktopFiles,
     image_provider: image::Provider,
+    #[cfg(feature = "lua")]
+    lua_engine: Rc<LuaEngine>,
 }
 
 impl Ironbar {
     fn new(config_source: ConfigSource, css_source: CssSource) -> Self {
-        let (mut config, _) = Config::load(&config_source);
+        let (config, _) = Config::load(&config_source);
 
         let desktop_files = DesktopFiles::new();
-        let image_provider =
-            image::Provider::new(desktop_files.clone(), &mut config.icon_overrides);
+        let image_provider = image::Provider::new(desktop_files.clone(), &config.icon_overrides);
+
+        let clients = arc_mut!(Clients::new());
+
+        #[cfg(feature = "lua")]
+        let config_dir = match &config_source {
+            ConfigSource::Builtin(_) => {
+                let xdg_path = ConfigSource::xdg_config_path();
+                xdg_path.parent().unwrap_or(&xdg_path).to_path_buf()
+            }
+            ConfigSource::File(path) => path.parent().unwrap_or(path).to_path_buf(),
+        };
+
+        #[cfg(feature = "lua")]
+        let lua_engine = LuaEngine::new(&config_dir, clients.clone());
 
         Self {
             bars: rc_mut!(vec![]),
-            clients: rc_mut!(Clients::new()),
+            clients,
             config: rc_mut!(config),
             css_source: Rc::new(css_source),
             config_source,
             scripts: rc_mut!(HashMap::new()),
             desktop_files,
             image_provider,
+            #[cfg(feature = "lua")]
+            lua_engine: Rc::new(lua_engine),
         }
     }
 
@@ -207,7 +200,7 @@ impl Ironbar {
         let instance2 = instance.clone();
 
         // force start wayland client ahead of ui
-        let wl = instance.clients.borrow_mut().wayland();
+        let wl = lock!(instance.clients).wayland();
         wl.roundtrip();
 
         app.connect_activate(move |app| {
@@ -220,7 +213,9 @@ impl Ironbar {
 
             #[cfg(feature = "ipc")]
             let ipc = {
-                let ipc = ipc::Ipc::new();
+                use ipc::IpcServer;
+
+                let ipc = ironbar_ipc_types::Ipc::new();
                 ipc.start(app, instance.clone());
                 ipc
             };
@@ -238,18 +233,21 @@ impl Ironbar {
             // -- shutdown --
 
             #[cfg(feature = "ipc")]
-            let ipc_path = ipc.path().to_path_buf();
-            spawn(async move {
-                tokio::signal::ctrl_c()
-                    .await
-                    .expect("should handle SIGTERM");
+            spawn({
+                use ipc::IpcServer;
+                use ironbar_ipc_types::Ipc;
 
-                info!("Shutting down");
+                let ipc_path = ipc.path().to_path_buf();
+                async move {
+                    tokio::signal::ctrl_c()
+                        .await
+                        .expect("should handle SIGTERM");
 
-                #[cfg(feature = "ipc")]
-                ipc::Ipc::shutdown(ipc_path);
+                    info!("Shutting down IPC");
 
-                exit(0);
+                    Ipc::stop(ipc_path);
+                    exit(0);
+                }
             });
 
             let hold = app.hold();
@@ -277,7 +275,10 @@ impl Ironbar {
                     }
                 }
 
-                let outputs = instance.clients.borrow_mut().outputs();
+                #[cfg(feature = "lua")]
+                instance.lua_engine.gtk_init();
+
+                let outputs = lock!(instance.clients).outputs();
                 let mut rx_outputs = outputs.subscribe();
 
                 outputs.start(instance.clone());
@@ -353,7 +354,7 @@ impl Ironbar {
     }
 
     /// Gets the `Ironvar` manager singleton.
-    #[cfg(any(feature = "ipc", feature = "cairo"))]
+    #[cfg(any(feature = "ipc", feature = "lua"))]
     #[must_use]
     pub fn variable_manager() -> Arc<VariableManager> {
         static VARIABLE_MANAGER: OnceLock<Arc<VariableManager>> = OnceLock::new();
@@ -506,7 +507,7 @@ fn load_output_bars_for(
 ///
 /// Will error if any output doies not have a name.
 pub fn load_output_bars(ironbar: &Rc<Ironbar>, app: &Application) -> Result<()> {
-    let wl = ironbar.clients.borrow_mut().wayland();
+    let wl = lock!(ironbar.clients).wayland();
     let outputs = wl.output_info_all();
 
     for output in outputs {
@@ -530,6 +531,14 @@ fn find_monitor_for_output(output: &OutputInfo) -> Option<Monitor> {
 
     let display = get_display();
     let monitors = display.monitors();
+
+    // quick hack for broadway web backend
+    if env::var("GDK_BACKEND")
+        .map(|val| val == "broadway")
+        .unwrap_or_default()
+    {
+        return monitors.item(0).and_downcast::<Monitor>();
+    }
 
     let monitor_desc = &output.description.clone().unwrap_or_default();
 

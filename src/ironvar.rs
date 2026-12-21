@@ -1,4 +1,4 @@
-#![doc = include_str!("../docs/Ironvars.md")]
+#![doc = include_str!("../docs/dynamic content/Ironvars.md")]
 
 use crate::channels::SyncSenderExt;
 use crate::{arc_rw, read_lock, write_lock};
@@ -61,7 +61,7 @@ impl VariableManager {
         !key.is_empty()
             && key
                 .chars()
-                .all(|char| char.is_alphanumeric() || char == '_' || char == '-')
+                .all(|char| char.is_ascii_alphanumeric() || char == '_' || char == '-')
     }
 
     pub fn has_key(&self, key: &str) -> bool {

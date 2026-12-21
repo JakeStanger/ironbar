@@ -1,6 +1,6 @@
-use crate::dynamic_value::{DynamicBool, dynamic_string};
+use crate::dynamic_value::{DynamicBool, DynamicString};
 use crate::gtk_helpers::{IronbarGtkExt, MouseButton};
-use crate::script::{Script, ScriptInput};
+use crate::script::{OneshotScriptInput, Script};
 use glib::Propagation;
 use gtk::prelude::*;
 use gtk::{
@@ -18,199 +18,193 @@ use tracing::trace;
 ///
 /// For information on the Script type, and embedding scripts in strings,
 /// see [here](script).
-/// For information on styling, please see the [styling guide](styling-guide).
+/// For information on styling, please see the [styling guide](/guides/styling-guide).
 #[derive(Debug, Default, Deserialize, Clone, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 pub struct CommonConfig {
     /// Sets the unique widget name,
-    /// allowing you to target it in CSS using `#name`.
+    /// allowing you to target it over IPC,
+    /// or in CSS using `#name`.
     ///
     /// It is best practise (although not required) to ensure that the value is
     /// globally unique throughout the Ironbar instance
     /// to avoid clashes.
     ///
-    /// **Default**: `null`
+    /// # Example
+    ///
+    /// ```corn
+    /// { type = "clock" name = "my_clock" }
+    /// ```
+    ///
+    /// ```css
+    /// .clock#my_clock {
+    ///   color: red;
+    /// }
+    /// ```
     pub name: Option<String>,
 
     /// Sets one or more CSS classes,
     /// allowing you to target it in CSS using `.class`.
     ///
-    /// Unlike [name](#name), the `class` property is not expected to be unique.
+    /// Unlike [name](#common-name), the `class` property is not expected to be unique.
     ///
-    /// **Default**: `null`
+    /// # Example
+    ///
+    /// ```corn
+    /// { type = "clock" class = "my_clock" }
+    /// ```
+    ///
+    /// ```css
+    /// .clock.my_clock {
+    ///   color: red;
+    /// }
+    /// ```
     pub class: Option<String>,
 
     /// Shows this text on hover.
-    /// Supports embedding scripts between `{{double braces}}`.
     ///
-    /// Note that full dynamic string support is not currently supported.
+    /// # Example
     ///
-    /// **Default**: `null`
-    pub tooltip: Option<String>,
+    /// ```corn
+    /// { type = "clock" tooltip = "Uptime: {{uptime -p | cut -d ' ' -f2-}}" }
+    /// ```
+    pub tooltip: Option<DynamicString>,
 
     /// Shows the module only if the dynamic boolean evaluates to true.
     ///
     /// This allows for modules to be dynamically shown or hidden
     /// based on custom events.
     ///
-    /// **Default**: `null`
+    /// # Example
+    ///
+    /// ```corn
+    /// {
+    ///     type = "battery"
+    ///     show_if = "ls /sys/class/power_supply/ | grep --quiet '^BAT'"
+    /// }
+    /// ```
     pub show_if: Option<DynamicBool>,
 
     /// The transition animation to use when showing/hiding the widget.
     ///
     /// Note this has no effect if `show_if` is not configured.
-    ///
-    /// **Valid options**: `slide_start`, `slide_end`, `crossfade`, `none`
-    /// <br>
-    /// **Default**: `slide_start`
+    #[cfg_attr(feature = "extras", schemars(extend("default" = "slide_start")))]
     pub transition_type: Option<TransitionType>,
 
     /// The length in milliseconds
     /// of the transition animation to use when showing/hiding the widget.
     ///
     /// Note this has no effect if `show_if` is not configured.
-    ///
-    /// **Default**: `250`
+    #[cfg_attr(feature = "extras", schemars(extend("default" = 250)))]
     pub transition_duration: Option<u32>,
 
-    /// A [script](scripts) to run when the module is left-clicked.
-    ///
-    /// **Supported script types**: `oneshot`.
-    /// <br>
-    /// **Default**: `null`
+    /// A oneshot [script](/dynamic-content/scripts) to run when the module is left-clicked.
     ///
     /// # Example
     ///
     /// ```corn
     /// { on_click_left = "echo 'event' >> log.txt" }
     /// ```
-    pub on_click_left: Option<ScriptInput>,
+    pub on_click_left: Option<OneshotScriptInput>,
 
-    /// A [script](scripts) to run when the module is right-clicked.
+    /// A oneshot [script](/dynamic-content/scripts) to run when the module is right-clicked.
     ///
-    /// **Supported script types**: `oneshot`.
-    /// <br>
-    /// **Default**: `null`
-    /// /// # Example
+    /// # Example
     ///
     /// ```corn
     /// { on_click_right = "echo 'event' >> log.txt" }
     /// ```
-    pub on_click_right: Option<ScriptInput>,
+    pub on_click_right: Option<OneshotScriptInput>,
 
-    /// A [script](scripts) to run when the module is middle-clicked.
+    /// A oneshot [script](/dynamic-content/scripts) to run when the module is middle-clicked.
     ///
-    /// **Supported script types**: `oneshot`.
-    /// <br>
-    /// **Default**: `null`
     /// # Example
     ///
     /// ```corn
     /// { on_click_middle = "echo 'event' >> log.txt" }
     /// ```
-    pub on_click_middle: Option<ScriptInput>,
+    pub on_click_middle: Option<OneshotScriptInput>,
 
-    /// A [script](scripts) to run when the module is double-left-clicked.
-    ///
-    /// **Supported script types**: `oneshot`.
-    /// <br>
-    /// **Default**: `null`
+    /// A oneshot [script](/dynamic-content/scripts) to run when the module is double-left-clicked.
     ///
     /// # Example
     ///
     /// ```corn
     /// { on_click_left_double = "echo 'double click' >> log.txt" }
     /// ```
-    pub on_click_left_double: Option<ScriptInput>,
+    pub on_click_left_double: Option<OneshotScriptInput>,
 
-    /// A [script](scripts) to run when the module is double-right-clicked.
-    ///
-    /// **Supported script types**: `oneshot`.
-    /// <br>
-    /// **Default**: `null`
+    /// A oneshot [script](/dynamic-content/scripts) to run when the module is double-right-clicked.
     ///
     /// # Example
     ///
     /// ```corn
     /// { on_click_right_double = "echo 'double click' >> log.txt" }
     /// ```
-    pub on_click_right_double: Option<ScriptInput>,
+    pub on_click_right_double: Option<OneshotScriptInput>,
 
-    /// A [script](scripts) to run when the module is double-middle-clicked.
-    ///
-    /// **Supported script types**: `oneshot`.
-    /// <br>
-    /// **Default**: `null`
+    /// A oneshot [script](/dynamic-content/scripts) to run when the module is double-middle-clicked.
     ///
     /// # Example
     ///
     /// ```corn
     /// { on_click_middle_double = "echo 'double click' >> log.txt" }
     /// ```
-    pub on_click_middle_double: Option<ScriptInput>,
+    pub on_click_middle_double: Option<OneshotScriptInput>,
 
-    /// A [script](scripts) to run when the module is scrolled up on.
+    /// A oneshot [script](/dynamic-content/scripts) to run when the module is scrolled up on.
     ///
-    /// **Supported script types**: `oneshot`.
-    /// <br>
-    /// **Default**: `null`
     /// # Example
     ///
     /// ```corn
     /// { on_scroll_up = "echo 'event' >> log.txt" }
     /// ```
-    pub on_scroll_up: Option<ScriptInput>,
+    pub on_scroll_up: Option<OneshotScriptInput>,
 
-    /// A [script](scripts) to run when the module is scrolled down on.
+    /// A oneshot [script](/dynamic-content/scripts) to run when the module is scrolled down on.
     ///
-    /// **Supported script types**: `oneshot`.
-    /// <br>
-    /// **Default**: `null`
     /// # Example
     ///
     /// ```corn
     /// { on_scroll_down = "echo 'event' >> log.txt" }
     /// ```
-    pub on_scroll_down: Option<ScriptInput>,
+    pub on_scroll_down: Option<OneshotScriptInput>,
 
     /// A multiplier from `0.0` - `10.0` to control the speed
     /// of smooth scrolling on trackpad.
-    ///
-    /// **Default**: `1.0`
-    pub smooth_scroll_speed: Option<f64>,
+    #[serde(default = "default_smooth_scroll_speed")]
+    pub smooth_scroll_speed: f64,
 
-    /// A [script](scripts) to run when the cursor begins hovering over the module.
+    /// A oneshot [script](/dynamic-content/scripts) to run when the cursor begins hovering over the module.
     ///
-    /// **Supported script types**: `oneshot`.
-    /// <br>
-    /// **Default**: `null`
     /// # Example
     ///
     /// ```corn
     /// { on_mouse_enter = "echo 'event' >> log.txt" }
     /// ```
-    pub on_mouse_enter: Option<ScriptInput>,
+    pub on_mouse_enter: Option<OneshotScriptInput>,
 
-    /// A [script](scripts) to run when the cursor stops hovering over the module.
+    /// A oneshot [script](/dynamic-content/scripts) to run when the cursor stops hovering over the module.
     ///
-    /// **Supported script types**: `oneshot`.
-    /// <br>
-    /// **Default**: `null`
     /// # Example
     ///
     /// ```corn
     /// { on_mouse_exit = "echo 'event' >> log.txt" }
     /// ```
-    pub on_mouse_exit: Option<ScriptInput>,
+    pub on_mouse_exit: Option<OneshotScriptInput>,
 
     /// Prevents the popup from opening on-click for this widget.
     #[serde(default)]
     pub disable_popup: bool,
 }
 
+fn default_smooth_scroll_speed() -> f64 {
+    1.0
+}
+
 #[derive(Debug, Deserialize, Clone, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 pub enum TransitionType {
     None,
     Crossfade,
@@ -220,7 +214,7 @@ pub enum TransitionType {
 
 #[derive(Debug, Default, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 pub enum ModuleOrientation {
     #[default]
     #[serde(alias = "h")]
@@ -249,7 +243,7 @@ impl From<ModuleOrientation> for Orientation {
 
 #[derive(Debug, Default, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 pub enum ModuleJustification {
     #[default]
     Left,
@@ -298,11 +292,11 @@ impl CommonConfig {
         // Helper to install click handlers with optional double-click support
         let install_click_handler =
             |button: MouseButton,
-             single: Option<ScriptInput>,
-             double: Option<ScriptInput>,
+             single: Option<OneshotScriptInput>,
+             double: Option<OneshotScriptInput>,
              button_name: &'static str| {
-                let single = single.map(Script::new_polling);
-                let double = double.map(Script::new_polling);
+                let single = single.map(Script::new_oneshot);
+                let double = double.map(Script::new_oneshot);
 
                 if single.is_some() || double.is_some() {
                     container.connect_pressed_with_double_click(
@@ -344,10 +338,10 @@ impl CommonConfig {
 
         let event_controller = EventControllerScroll::new(EventControllerScrollFlags::VERTICAL);
 
-        let scroll_up_script = self.on_scroll_up.map(Script::new_polling);
-        let scroll_down_script = self.on_scroll_down.map(Script::new_polling);
+        let scroll_up_script = self.on_scroll_up.map(Script::new_oneshot);
+        let scroll_down_script = self.on_scroll_down.map(Script::new_oneshot);
 
-        let scroll_speed = self.smooth_scroll_speed.unwrap_or(1.0);
+        let scroll_speed = self.smooth_scroll_speed;
         let curr_scroll = Cell::new(0.0);
 
         event_controller.connect_scroll(move |_, _dx, dy| {
@@ -394,20 +388,20 @@ impl CommonConfig {
 
         let event_controller = EventControllerMotion::new();
 
-        if let Some(script) = self.on_mouse_enter.map(Script::new_polling) {
+        if let Some(script) = self.on_mouse_enter.map(Script::new_oneshot) {
             event_controller.connect_enter(move |_, _, _| {
                 script.run_as_oneshot(None);
             });
         }
 
-        if let Some(script) = self.on_mouse_exit.map(Script::new_polling) {
+        if let Some(script) = self.on_mouse_exit.map(Script::new_oneshot) {
             event_controller.connect_leave(move |_| {
                 script.run_as_oneshot(None);
             });
         }
 
         if let Some(tooltip) = self.tooltip {
-            dynamic_string(&tooltip, container, move |container, string| {
+            tooltip.subscribe(container, move |container, string| {
                 container.set_tooltip_text(Some(&string));
             });
         }

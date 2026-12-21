@@ -1,4 +1,6 @@
 {
+  "$schema": "https://f.ironb.ar/schema.json",
+
   "icon_theme": "Paper",
   "start": [
     {

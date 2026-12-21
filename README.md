@@ -53,7 +53,8 @@ Ironbar is designed to support anything from a lightweight bar to a full desktop
 - Fully themeable with hot-loaded CSS
 - Popups to show rich content
 - A range of modules which integrate with native desktop libraries
-- Ability to create custom widgets, run scripts and embed dynamic content (including via Lua)
+- Ability to create custom widgets, run scripts and embed dynamic content
+- An embedded Lua API to extend functionality entirely in-process
 - Easy to configure anything from a single bar across all monitors, to multiple different unique bars per monitor 
 - Support for multiple config languages, with config hot-reloading
 
@@ -92,7 +93,7 @@ Ensure you have [cargo-binstall](https://github.com/cargo-bins/cargo-binstall) a
 cargo binstall ironbar --locked
 ```
 
-#### Cargo (from source)
+#### From source
 
 Ensure you have the [build dependencies](https://github.com/JakeStanger/ironbar/wiki/compiling#Build-requirements) installed.
 
@@ -211,13 +212,15 @@ Ensure you have the [build dependencies](https://github.com/JakeStanger/ironbar/
 ```sh
 git clone https://github.com/jakestanger/ironbar.git
 cd ironbar
-cargo build --release
+cargo build --workspace --release
 # change path to wherever you want to install
 install target/release/ironbar ~/.local/bin/ironbar
+install target/release/ironbard ~/.local/bin/ironbard
 ```
 
 By default, all features are enabled. 
-See [here](https://github.com/JakeStanger/ironbar/wiki/compiling#features) for controlling which features are included.
+The [compiling guide](https://github.com/JakeStanger/ironbar/wiki/compiling) explains how to select features
+and what each binary does.
 
 ## Running
 

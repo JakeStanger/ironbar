@@ -1,5 +1,3 @@
-#[cfg(feature = "ipc")]
-use crate::Ironbar;
 use crate::channels::{AsyncSenderExt, Dependency, MpscReceiverExt};
 use crate::script::Script;
 use crate::spawn;
@@ -8,12 +6,35 @@ use tokio::sync::mpsc;
 
 #[derive(Debug, Deserialize, Clone, PartialEq)]
 #[serde(untagged)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 pub enum DynamicBool {
     /// Either a script or variable, to be determined.
+    ///
+    #[cfg_attr(feature = "extras", schemars(skip))]
     Unknown(String),
+
+    /// # Script
+    ///
+    /// A polling or watching script.
+    ///
+    /// This can be provided in shorthand syntax,
+    /// or as a full object as described below.
+    /// See [here](/dynamic-content/scripts) for more information.
+    ///
+    /// ```corn
+    /// { show_if = "[ -e my_file ]" }
+    /// ```
     Script(Script),
-    #[cfg(feature = "ipc")]
+
+    /// # Ironvar
+    ///
+    /// An ironvar reference.
+    /// This should start with a `#`, e.g.  `#var_name`.
+    ///
+    /// ```corn
+    /// { show_if = "#show_module" }
+    /// ```
+    #[cfg(any(feature = "ipc", feature = "lua"))]
     Variable(Box<str>),
 }
 
@@ -52,9 +73,9 @@ impl DynamicBool {
                         })
                         .await;
                 }
-                #[cfg(feature = "ipc")]
+                #[cfg(any(feature = "ipc", feature = "lua"))]
                 DynamicBool::Variable(variable) => {
-                    let variable_manager = Ironbar::variable_manager();
+                    let variable_manager = crate::Ironbar::variable_manager();
 
                     let variable_name = variable[1..].into(); // remove hash
                     let mut rx = variable_manager.subscribe(variable_name);
@@ -74,7 +95,7 @@ impl DynamicBool {
 /// i.e should be evaluated to true.
 ///
 /// This loosely follows the common JavaScript cases.
-#[cfg(feature = "ipc")]
+#[cfg(any(feature = "ipc", feature = "lua"))]
 fn is_truthy(string: &str) -> bool {
     !(string.is_empty() || string == "0" || string == "false")
 }

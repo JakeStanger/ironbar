@@ -2,7 +2,42 @@ use crate::modules::ModuleUpdateEvent;
 use crate::spawn;
 use smithay_client_toolkit::reexports::calloop;
 use std::fmt::Debug;
+use std::ops::Deref;
 use tokio::sync::{broadcast, mpsc};
+
+/// Wrapper around a broadcast channel pair
+/// to reduce channel-related boilerplate.
+///
+/// Deref to the underlying broadcast sender.
+#[derive(Debug)]
+pub struct BroadcastChannel<T>
+where
+    T: Clone + Debug,
+{
+    tx: broadcast::Sender<T>,
+    _rx: broadcast::Receiver<T>,
+}
+
+impl<T> BroadcastChannel<T>
+where
+    T: Clone + Debug,
+{
+    pub fn new(capacity: usize) -> Self {
+        let (tx, _rx) = broadcast::channel(capacity);
+        Self { tx, _rx }
+    }
+}
+
+impl<T> Deref for BroadcastChannel<T>
+where
+    T: Clone + Debug,
+{
+    type Target = broadcast::Sender<T>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.tx
+    }
+}
 
 pub trait SyncSenderExt<T> {
     /// Asynchronously sends a message on the channel,
@@ -16,28 +51,32 @@ pub trait SyncSenderExt<T> {
 impl<T> SyncSenderExt<T> for std::sync::mpsc::Sender<T> {
     #[inline]
     fn send_expect(&self, message: T) {
-        self.send(message).expect(crate::error::ERR_CHANNEL_SEND);
+        self.send(message)
+            .expect(ironbar_core::error::ERR_CHANNEL_SEND);
     }
 }
 
 impl<T> SyncSenderExt<T> for calloop::channel::Sender<T> {
     #[inline]
     fn send_expect(&self, message: T) {
-        self.send(message).expect(crate::error::ERR_CHANNEL_SEND);
+        self.send(message)
+            .expect(ironbar_core::error::ERR_CHANNEL_SEND);
     }
 }
 
 impl<T: Debug> SyncSenderExt<T> for broadcast::Sender<T> {
     #[inline]
     fn send_expect(&self, message: T) {
-        self.send(message).expect(crate::error::ERR_CHANNEL_SEND);
+        self.send(message)
+            .expect(ironbar_core::error::ERR_CHANNEL_SEND);
     }
 }
 
 impl<T: Debug> SyncSenderExt<T> for mpsc::UnboundedSender<T> {
     #[inline]
     fn send_expect(&self, message: T) {
-        self.send(message).expect(crate::error::ERR_CHANNEL_SEND);
+        self.send(message)
+            .expect(ironbar_core::error::ERR_CHANNEL_SEND);
     }
 }
 
@@ -94,7 +133,7 @@ impl<T: Send> AsyncSenderExt<T> for mpsc::Sender<T> {
     async fn send_expect(&self, message: T) {
         self.send(message)
             .await
-            .expect(crate::error::ERR_CHANNEL_SEND);
+            .expect(ironbar_core::error::ERR_CHANNEL_SEND);
     }
 }
 

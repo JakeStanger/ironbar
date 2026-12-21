@@ -1,6 +1,6 @@
 use crate::channels::{AsyncSenderExt, BroadcastReceiverExt};
-use crate::clients::upower;
 use crate::clients::upower::BatteryState;
+use crate::clients::{Client, upower};
 use crate::config::{CommonConfig, LayoutConfig, Profiles, State, default};
 use crate::gtk_helpers::IronbarLabelExt;
 use crate::image::IconLabel;
@@ -21,9 +21,11 @@ const DAY: i64 = 24 * 60 * 60;
 const HOUR: i64 = 60 * 60;
 const MINUTE: i64 = 60;
 
-/// The battery module uses a compound state object.
+/// The battery module uses a compound state object,
+/// allowing you to match on either or both of the battery level percentage,
+/// and whether the battery is currently charging.
 #[derive(Debug, Deserialize, Clone, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 struct ProfileState {
     /// Battery charged percentage.
@@ -69,23 +71,29 @@ impl State for ProfileState {
 }
 
 #[derive(Debug, Deserialize, Clone, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 struct BatteryProfile {
     /// The format string to use for the widget button label.
-    /// For available tokens, see [below](#formatting-tokens).
     ///
-    /// **Default**: `{percentage}%`
+    /// The following tokens can be used
+    /// and will be replaced with values from the battery state:
+    ///
+    /// | Token               | Description                                                 |
+    /// |---------------------|-------------------------------------------------------------|
+    /// | `{percentage}`      | The battery charge percentage.                              |
+    /// | `{state}`           | The current battery (dis)charging state.                    |
+    /// | `{time_remaining}`  | The ETA to battery empty or full.                           |
+    /// | `{level}`           | The battery charge level name (e.g. "Low", "High", "Full"). |
+    /// | `{type}`            | The battery type (e.g. "Battery", "Keyboard", "Mouse").     |
     format: String,
 }
 
 #[derive(Debug, Deserialize, Clone, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 pub struct BatteryModule {
     /// The size to render the icon at, in pixels.
-    ///
-    /// **Default**: `24`
     icon_size: i32,
 
     // -- Common --
@@ -94,16 +102,12 @@ pub struct BatteryModule {
     layout: LayoutConfig,
 
     /// Whether to show the icon.
-    ///
-    /// **Default**: `true`
     show_icon: bool,
 
     /// Whether to show the label.
-    ///
-    /// **Default**: `true`
     show_label: bool,
 
-    /// See [profiles](profiles).
+    /// See [profiles](/configuration/profiles).
     #[serde(flatten)]
     profiles: Profiles<ProfileState, BatteryProfile>,
 
@@ -138,6 +142,8 @@ struct BatteryUiUpdate {
     time_to_empty: i64,
     icon_name: String,
     state_name: String,
+    level: String,
+    battery_type: String,
 }
 
 impl Module<Button> for BatteryModule {
@@ -230,7 +236,9 @@ impl Module<Button> for BatteryModule {
                     .format
                     .replace("{percentage}", &state.percent.round().to_string())
                     .replace("{time_remaining}", &time_remaining)
-                    .replace("{state}", &properties.state_name);
+                    .replace("{state}", &properties.state_name)
+                    .replace("{level}", &properties.level)
+                    .replace("{type}", &properties.battery_type);
 
                 l.set_label_escaped(&format);
             }
@@ -252,6 +260,8 @@ impl Module<Button> for BatteryModule {
                 time_to_empty: properties.time_to_empty,
                 icon_name: properties.icon_name,
                 state_name: state.to_string(),
+                level: properties.level.to_string(),
+                battery_type: properties.battery_type.to_string(),
             };
 
             manager.update(

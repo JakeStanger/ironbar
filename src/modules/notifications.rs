@@ -1,8 +1,9 @@
 use crate::channels::{AsyncSenderExt, BroadcastReceiverExt};
-use crate::clients::swaync;
+use crate::clients::{Client, swaync};
 use crate::config::CommonConfig;
 use crate::image::IconButton;
 use crate::modules::{Module, ModuleInfo, ModuleParts, ModuleUpdateEvent, WidgetContext};
+use crate::popup::WIDGET_OPENED;
 use crate::{module_impl, spawn};
 use gtk::prelude::*;
 use gtk::{Align, Label, Overlay};
@@ -11,12 +12,10 @@ use tokio::sync::mpsc::Receiver;
 use tracing::error;
 
 #[derive(Debug, Deserialize, Clone, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 pub struct NotificationsModule {
     /// Whether to show the current notification count.
-    ///
-    /// **Default**: `true`
     show_count: bool,
 
     /// SwayNC state icons.
@@ -40,39 +39,27 @@ impl Default for NotificationsModule {
 }
 
 #[derive(Debug, Deserialize, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 struct Icons {
     /// Icon to show when the panel is closed, with no notifications.
-    ///
-    /// **Default**: `󰍥`
     closed_none: String,
 
     /// Icon to show when the panel is closed, with notifications.
-    ///
-    /// **Default**: `󱥂`
     closed_some: String,
 
     /// Icon to show when the panel is closed, with DnD enabled.
     /// Takes higher priority than count-based icons.
-    ///
-    /// **Default**: `󱅯`
     closed_dnd: String,
 
     /// Icon to show when the panel is open, with no notifications.
-    ///
-    /// **Default**: `󰍡`
     open_none: String,
 
     /// Icon to show when the panel is open, with notifications.
-    ///
-    /// **Default**: `󱥁`
     open_some: String,
 
     /// Icon to show when the panel is open, with DnD enabled.
     /// Takes higher priority than count-based icons.
-    ///
-    /// **Default**: `󱅮`
     open_dnd: String,
 }
 
@@ -149,7 +136,10 @@ impl Module<Overlay> for NotificationsModule {
             while let Some(event) = rx.recv().await {
                 match event {
                     UiEvent::ToggleVisibility => {
-                        client.toggle_visibility().await;
+                        if let Err(err) = client.toggle_visibility().await {
+                            error!("error toggling panel visibility: {err:?}");
+                        }
+
                         tx.send_expect(ModuleUpdateEvent::ClosePopup).await;
                     }
                 }
@@ -194,7 +184,14 @@ impl Module<Overlay> for NotificationsModule {
             ctx.send_spawn(UiEvent::ToggleVisibility);
         });
 
+        let widget = overlay.clone();
         context.subscribe().recv_glib(&button, move |button, ev| {
+            if ev.cc_open {
+                widget.add_css_class(WIDGET_OPENED);
+            } else {
+                widget.remove_css_class(WIDGET_OPENED);
+            }
+
             let icon = self.icons.icon(ev);
             button.set_label(icon);
 

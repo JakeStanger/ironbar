@@ -8,50 +8,37 @@ use tracing::{debug, error, trace};
 
 use super::{Module, ModuleInfo, ModuleParts, WidgetContext};
 use crate::channels::{AsyncSenderExt, BroadcastReceiverExt};
+use crate::clients::Client;
 use crate::clients::compositor::{self, KeyboardLayoutUpdate};
 use crate::clients::libinput::{Event, Key, KeyEvent};
 use crate::config::{CommonConfig, LayoutConfig};
 use crate::image::{IconButton, IconLabel};
-use crate::{module_impl, spawn};
+use crate::{lock, module_impl, spawn};
 
 #[derive(Debug, Deserialize, Clone, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 pub struct KeyboardModule {
     /// Whether to show capslock indicator.
-    ///
-    /// **Default**: `true`
     show_caps: bool,
 
     /// Whether to show num lock indicator.
-    ///
-    ///  **Default**: `true`
     show_num: bool,
 
     /// Whether to show scroll lock indicator.
-    ///
-    ///  **Default**: `true`
     show_scroll: bool,
 
     /// Whether to show the current keyboard layout.
-    ///
-    ///  **Default**: `true`
     show_layout: bool,
 
     /// Size to render the icons at, in pixels (image icons only).
-    ///
-    /// **Default** `32`
     icon_size: i32,
 
-    /// Player state icons.
-    ///
-    /// See [icons](#icons).
+    /// Keyboard state icons.
     icons: Icons,
 
     /// The Wayland seat to attach to.
     /// You almost certainly do not need to change this.
-    ///
-    /// **Default**: `seat0`
     seat: String,
 
     // -- common --
@@ -81,37 +68,25 @@ impl Default for KeyboardModule {
 }
 
 #[derive(Debug, Deserialize, Clone, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 struct Icons {
     /// Icon to show when capslock is enabled.
-    ///
-    /// **Default**: `󰪛`
     caps_on: String,
 
     /// Icon to show when capslock is disabled.
-    ///
-    /// **Default**: `""`
     caps_off: String,
 
     /// Icon to show when num lock is enabled.
-    ///
-    /// **Default**: ``
     num_on: String,
 
     /// Icon to show when num lock is disabled.
-    ///
-    /// **Default**: `""`
     num_off: String,
 
     /// Icon to show when scroll lock is enabled.
-    ///
-    /// **Default**: ``
     scroll_on: String,
 
     /// Icon to show when scroll lock is disabled.
-    ///
-    /// **Default**: `""`
     scroll_off: String,
 
     /// Map of icons or labels to show for a particular keyboard layout.
@@ -119,7 +94,6 @@ struct Icons {
     /// If a layout is not present in the map,
     /// it will fall back to using its actual name.
     ///
-    /// **Default**: `{}`
     ///
     /// # Example
     ///
@@ -166,7 +140,7 @@ impl Module<gtk::Box> for KeyboardModule {
         context: &WidgetContext<Self::SendMessage, Self::ReceiveMessage>,
         mut rx: mpsc::Receiver<Self::ReceiveMessage>,
     ) -> Result<()> {
-        let client = context.ironbar.clients.borrow_mut().libinput(&self.seat);
+        let client = lock!(context.ironbar.clients).libinput(&self.seat)?;
 
         let tx = context.tx.clone();
         spawn(async move {

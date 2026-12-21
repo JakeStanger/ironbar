@@ -9,6 +9,9 @@ use std::fmt::{Debug, Formatter};
 use std::rc::Rc;
 use tracing::{debug, error};
 
+/// CSS class set when a widget had a popup or is considered opened.
+pub const WIDGET_OPENED: &str = "opened";
+
 #[derive(Debug)]
 pub struct PopupCacheValue {
     pub content: gtk::Box,
@@ -154,6 +157,7 @@ impl Popup {
             };
 
             content.add_css_class("popup");
+            button.add_css_class(WIDGET_OPENED);
             self.popover.set_child(Some(content));
             self.popover.unparent();
             self.popover.set_parent(&button);
@@ -183,6 +187,7 @@ impl Popup {
             *self.current_widget.borrow_mut() = Some(CurrentWidgetInfo { widget_id });
 
             content.add_css_class("popup");
+            button.add_css_class(WIDGET_OPENED);
             self.popover.set_child(Some(content));
             self.popover.unparent();
             self.popover.set_parent(button);
@@ -199,13 +204,22 @@ impl Popup {
         }
     }
 
+    /// Removes the css class from its parent
+    fn remove_css_from_parent(&self) {
+        if let Some(parent) = self.popover.parent() {
+            parent.remove_css_class(WIDGET_OPENED);
+        }
+    }
+
     fn clear_window(&self) {
+        self.remove_css_from_parent();
         self.popover.set_child(None::<&gtk::Box>);
         self.popover.set_autohide(self.autohide);
     }
 
     /// Hides the popup
     pub fn hide(&self) {
+        self.remove_css_from_parent();
         *self.current_widget.borrow_mut() = None;
         self.popover.popdown();
         self.popover.unparent();

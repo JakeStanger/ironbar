@@ -98,5 +98,7 @@ let {
         }
     ]
 } in {
+    '$schema' = "https://f.ironb.ar/schema.json"
+
     start = [ { type = "menu" center = $menu } ]
 }

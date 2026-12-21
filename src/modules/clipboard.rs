@@ -2,8 +2,8 @@ use crate::channels::{AsyncSenderExt, BroadcastReceiverExt};
 use crate::clients::clipboard::{self, ClipboardEvent};
 use crate::clients::wayland::{ClipboardItem, ClipboardValue};
 use crate::config::{CommonConfig, LayoutConfig, TruncateMode};
-use crate::gtk_helpers::IronbarLabelExt;
 use crate::gtk_helpers::IronbarPaintableExt;
+use crate::gtk_helpers::{IronbarLabelExt, encapsulate_vertical_viewport};
 use crate::image::IconButton;
 use crate::modules::{
     Module, ModuleInfo, ModuleParts, ModulePopup, ModuleUpdateEvent, PopupButton, WidgetContext,
@@ -19,50 +19,26 @@ use tokio::sync::mpsc;
 use tracing::{debug, error};
 
 #[derive(Debug, Deserialize, Clone, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 pub struct ClipboardModule {
     /// The icon to show on the bar widget button.
-    /// Supports [image](images) icons.
-    ///
-    /// **Default**: `󰨸`
+    /// Supports [image](/configuration/images) icons.
     icon: String,
 
     /// The size to render the icon at.
     /// Note this only applies to image-type icons.
-    ///
-    /// **Default**: `32`
     icon_size: i32,
 
     /// The maximum number of items to keep in the history,
     /// and to show in the popup.
-    ///
-    /// **Default**: `10`
     max_items: usize,
 
     /// The maximum width to render copied images at.
-    ///
-    /// **Default**: `256.0`
     image_max_width: f64,
 
     /// The maximum height to render copied images at.
-    ///
-    /// **Default**: `64.0`
     image_max_height: f64,
-
-    // -- Common --
-    /// See [truncate options](module-level-options#truncate-mode).
-    ///
-    /// **Default**: `null`
-    truncate: Option<TruncateMode>,
-
-    /// See [layout options](module-level-options#layout)
-    #[serde(default, flatten)]
-    layout: LayoutConfig,
-
-    /// See [common options](module-level-options#common-options).
-    #[serde(flatten)]
-    pub common: Option<CommonConfig>,
 
     /// Text to show in the popup when there are no items in the history.
     empty_label: String,
@@ -71,16 +47,22 @@ pub struct ClipboardModule {
     show_clear_button: bool,
 
     /// The icon to show on the clipboard clear button.
-    /// Supports [image](images) icons.
-    ///
-    /// **Default**: `🗑`
+    /// Supports [image](/configuration/images) icons.
     clear_button_icon: String,
 
     /// The size to render the icon at.
     /// Note this only applies to image-type icons.
-    ///
-    /// **Default**: `32`
     clear_button_icon_size: i32,
+
+    // -- Common --
+    /// The truncation options to apply to each entry in the clipboard history.
+    truncate: Option<TruncateMode>,
+
+    #[serde(default, flatten)]
+    layout: LayoutConfig,
+
+    #[serde(flatten)]
+    pub common: Option<CommonConfig>,
 }
 
 impl Default for ClipboardModule {
@@ -234,7 +216,7 @@ impl Module<Button> for ClipboardModule {
         let clear_button_ui = clear_button.clone();
 
         let entries = gtk::Box::new(Orientation::Vertical, 5);
-        container.append(&entries);
+        encapsulate_vertical_viewport(&container, &entries, None, None);
 
         let hidden_option = CheckButton::new();
         entries.append(&hidden_option);

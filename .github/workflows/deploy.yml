@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
 
       - name: Update CHANGELOG
         id: changelog
@@ -31,7 +31,7 @@ jobs:
           token: ${{ github.token }}
 
       - name: Commit CHANGELOG.md
-        uses: stefanzweifel/git-auto-commit-action@v4
+        uses: stefanzweifel/git-auto-commit-action@v7
         with:
           branch: master
           commit_message: 'chore: update CHANGELOG.md for ${{ github.ref_name }} [skip ci]'
@@ -44,43 +44,9 @@ jobs:
     container: ghcr.io/jakestanger/ironbar-build:master
 
     steps:
-      - uses: actions/checkout@v3
-
-      - uses: actions-rs/toolchain@v1
-        with:
-          toolchain: stable
-          override: true
+      - uses: actions/checkout@v7
 
       - name: Publish crate
-        uses: katyo/publish-crates@v1
+        uses: katyo/publish-crates@v2
         with:
           registry-token: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-
-
-  publish-schema:
-    name: 'Publish Schema'
-    runs-on: ubuntu-latest
-    container: ghcr.io/jakestanger/ironbar-build:master
-
-    steps:
-      - uses: actions/checkout@v3
-
-      - uses: Swatinem/rust-cache@v2
-        name: Cache dependencies
-
-      - name: Ensure target folder
-        run: mkdir -p target
-
-      - name: Build schema
-        run: cargo run --features extras -- --print-schema > target/schema-${{ github.ref_name }}.json
-
-      - name: Copy file via SSH
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ secrets.SSH_HOST }}
-          port: ${{ secrets.SSH_PORT }}
-          username: ${{ secrets.SSH_USERNAME }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          source: "target/schema-${{ github.ref_name }}.json"
-          target: /storage/Public/github/ironbar
-          strip_components: 1

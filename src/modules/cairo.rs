@@ -1,7 +1,6 @@
 use crate::channels::{AsyncSenderExt, BroadcastReceiverExt};
-use crate::clients::lua::LuaEngine;
 use crate::config::CommonConfig;
-use crate::config::ConfigSource;
+use crate::lua::LuaEngine;
 use crate::modules::{Module, ModuleInfo, ModuleParts, WidgetContext};
 use crate::{module_impl, rc_mut, spawn};
 use glib::translate::ToGlibPtr;
@@ -19,33 +18,28 @@ use tokio::time::sleep;
 use tracing::{debug, error};
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", schemars(extend("required" = ["path"])))]
 #[serde(default)]
 pub struct CairoModule {
     /// The path to the Lua script to load.
     /// This can be absolute, or relative to the working directory.
     ///
     /// The script must contain the entry `draw` function.
-    ///
-    /// **Required**
+    #[cfg_attr(feature = "extras", schemars(extend("default" = null)))]
     path: PathBuf,
 
     /// The number of milliseconds between each draw call.
-    ///
-    /// **Default**: `200`
     frequency: u64,
 
     /// The canvas width in pixels.
-    ///
-    /// **Default**: `42`
     width: u32,
 
     /// The canvas height in pixels.
-    ///
-    /// **Default**: `42`
     height: u32,
 
     /// See [common options](module-level-options#common-options).
+    #[serde(flatten)]
     pub common: Option<CommonConfig>,
 }
 
@@ -181,15 +175,7 @@ impl Module<gtk::Box> for CairoModule {
 
         let area = DrawingArea::new();
 
-        let config_dir = match &context.ironbar.config_source {
-            ConfigSource::Builtin(_) => {
-                let xdg_path = ConfigSource::xdg_config_path();
-                xdg_path.parent().unwrap_or(&xdg_path).to_path_buf()
-            }
-            ConfigSource::File(path) => path.parent().unwrap_or(path).to_path_buf(),
-        };
-
-        let lua = context.ironbar.clients.borrow_mut().lua(&config_dir);
+        let lua = context.ironbar.lua_engine.clone();
 
         // Keep draw function in a mutex so it can be replaced on file change
         let draw_function = rc_mut!(self.load_draw_function(&lua));

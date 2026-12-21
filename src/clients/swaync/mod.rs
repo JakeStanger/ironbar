@@ -1,16 +1,17 @@
 mod dbus;
 
-use crate::channels::SyncSenderExt;
-use crate::{register_fallible_client, spawn};
+use crate::channels::{BroadcastChannel, SyncSenderExt};
+use crate::{register_fallible_client, spawn, stop_basic};
 use dbus::SwayNcProxy;
 use serde::Deserialize;
 use tokio::sync::broadcast;
+use tokio::task::JoinHandle;
 use tracing::{debug, error};
-use zbus::Result;
+use zbus::Type;
 use zbus::export::ordered_stream::OrderedStreamExt;
-use zbus::zvariant::Type;
 
 #[derive(Debug, Clone, Copy, Type, Deserialize)]
+#[cfg_attr(feature = "lua", derive(mlua::UserData))]
 #[allow(dead_code)]
 pub struct Event {
     pub count: u32,
@@ -35,57 +36,100 @@ impl From<GetSubscribeData> for Event {
 }
 
 #[derive(Debug)]
-pub struct Client {
-    proxy: SwayNcProxy<'static>,
-    tx: broadcast::Sender<Event>,
-    _rx: broadcast::Receiver<Event>,
+pub enum Client {
+    Stopped(BroadcastChannel<Event>),
+    Started {
+        channel: BroadcastChannel<Event>,
+        proxy: SwayNcProxy<'static>,
+        handle: JoinHandle<()>,
+    },
 }
 
 impl Client {
-    pub async fn new() -> Result<Self> {
+    pub(super) fn new() -> Self {
+        Self::Stopped(BroadcastChannel::new(8))
+    }
+
+    fn proxy(&self) -> super::Result<&SwayNcProxy<'static>, zbus::Error> {
+        match self {
+            Client::Stopped { .. } => Err(super::Error::InvalidState),
+            Client::Started { proxy, .. } => Ok(proxy),
+        }
+    }
+
+    fn tx(&self) -> &broadcast::Sender<Event> {
+        match self {
+            Client::Stopped(channel) => channel,
+            Client::Started { channel, .. } => channel,
+        }
+    }
+
+    pub async fn toggle_visibility(&self) -> super::Result<(), zbus::Error> {
+        debug!("Toggling visibility");
+        self.proxy()?.toggle_visibility().await?;
+        Ok(())
+    }
+}
+
+impl super::Client for Client {
+    type State = Self::Event;
+    type Event = Event;
+    type Error = zbus::Error;
+
+    fn is_started(&self) -> bool {
+        matches!(self, Self::Started { .. })
+    }
+
+    async fn start(self) -> Result<Self, Self::Error> {
+        let Self::Stopped(channel) = self else {
+            return Ok(self);
+        };
+
         let dbus = Box::pin(zbus::Connection::session()).await?;
 
         let proxy = SwayNcProxy::new(&dbus).await?;
-        let (tx, rx) = broadcast::channel(8);
 
         let mut stream = proxy.receive_subscribe_v2().await?;
 
-        {
-            let tx = tx.clone();
-
-            spawn(async move {
+        let handle = spawn({
+            let tx = channel.clone();
+            async move {
                 while let Some(ev) = stream.next().await {
-                    let ev = ev
-                        .message()
-                        .body()
-                        .deserialize::<Event>()
-                        .expect("to deserialize");
-                    debug!("Received event: {ev:?}");
-                    tx.send_expect(ev);
+                    let ev = ev.message().body().deserialize::<Event>();
+
+                    match ev {
+                        Ok(ev) => {
+                            debug!("Received event: {ev:?}");
+                            tx.send_expect(ev);
+                        }
+                        Err(err) => {
+                            error!("Failed to deserialize event: {err:?}");
+                            return;
+                        }
+                    }
                 }
-            });
-        }
+            }
+        });
 
-        Ok(Self { proxy, tx, _rx: rx })
+        Ok(Self::Started {
+            channel,
+            proxy,
+            handle,
+        })
     }
 
-    pub fn subscribe(&self) -> broadcast::Receiver<Event> {
-        self.tx.subscribe()
+    async fn stop(self) -> Result<Self, Self::Error> {
+        stop_basic!(self)
     }
 
-    pub async fn state(&self) -> Result<Event> {
+    async fn state(&self) -> super::Result<Self::State, Self::Error> {
         debug!("Getting subscribe data (current state)");
-        match self.proxy.get_subscribe_data().await {
-            Ok(data) => Ok(data.into()),
-            Err(err) => Err(err),
-        }
+        let data = self.proxy()?.get_subscribe_data().await?;
+        Ok(data.into())
     }
 
-    pub async fn toggle_visibility(&self) {
-        debug!("Toggling visibility");
-        if let Err(err) = self.proxy.toggle_visibility().await {
-            error!("{err:?}");
-        }
+    fn subscribe(&self) -> broadcast::Receiver<Self::Event> {
+        self.tx().subscribe()
     }
 }
 

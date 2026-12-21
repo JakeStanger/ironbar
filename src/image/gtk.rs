@@ -131,7 +131,8 @@ impl Deref for IconButton {
     feature = "menu",
     feature = "music",
     feature = "workspaces",
-    feature = "network_manager"
+    feature = "network_manager",
+    feature = "power_profiles"
 ))]
 pub struct IconLabel {
     provider: image::Provider,
@@ -150,7 +151,8 @@ pub struct IconLabel {
     feature = "menu",
     feature = "music",
     feature = "workspaces",
-    feature = "network_manager"
+    feature = "network_manager",
+    feature = "power_profiles",
 ))]
 impl IconLabel {
     pub fn new(input: &str, size: i32, image_provider: &image::Provider) -> Self {
@@ -242,7 +244,8 @@ impl IconLabel {
     feature = "menu",
     feature = "music",
     feature = "workspaces",
-    feature = "network_manager"
+    feature = "network_manager",
+    feature = "power_profiles",
 ))]
 impl Deref for IconLabel {
     type Target = gtk::Box;

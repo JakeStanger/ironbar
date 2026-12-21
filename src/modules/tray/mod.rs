@@ -26,46 +26,52 @@ struct IconConfig {
     provider: image::Provider,
     size: u32,
     prefer_theme: bool,
+    order: Vec<String>,
 }
 
 /// Reserved tray click actions
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ReservedTrayAction {
-    /// Open the tray icon's popup menu
+    /// Open the tray icon's popup menu.
     Menu,
-    /// Trigger the tray icon's default (primary) action
+    /// Trigger the tray icon's default (primary) action.
     Default,
-    /// Trigger the tray icon's secondary action
+    /// Trigger the tray icon's secondary action.
     Secondary,
-    /// Do nothing
+    /// Do nothing.
     None,
 }
 
 /// Action to perform when clicking on a tray icon
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(untagged)]
 pub enum TrayClickAction {
-    /// Reserved action
+    /// # Built-In
+    ///
+    /// A built-in action.
+    ///
+    /// # Example
+    ///
+    /// ```corn
+    /// {
+    ///   type = "tray"
+    ///   on_click_left = "menu"
+    ///   on_click_left_double = "default"
+    /// }
+    /// ```
     Reserved(ReservedTrayAction),
-    /// Run a custom shell command
-    Custom(String),
-}
 
-/// Click action handlers for tray icons
-#[derive(Debug, Clone, Deserialize, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
-#[serde(default)]
-pub struct TrayClickHandlers {
-    /// Action to perform on left-click.
+    /// # Custom Command
     ///
-    /// **Valid options**: `menu`, `default`, `secondary`, `none`, or any custom shell command
-    /// <br>
-    /// **Default**: `default` (current behavior, for backwards compatibility)
+    /// Any custom shell command.
+    /// This is passed to `sh -c`.
     ///
+    /// Any other string is treated as a custom shell command.
     /// Custom commands support the following placeholders:
+    ///
     /// - `{name}` - The tray item's identifier/name
     /// - `{title}` - The tray item's title (if available)
     /// - `{icon}` - The tray item's icon name (if available)
@@ -74,45 +80,42 @@ pub struct TrayClickHandlers {
     /// # Example
     ///
     /// ```corn
-    /// { on_click_left = "menu" }
-    /// { on_click_left = "notify-send 'Clicked {name}'" }
-    /// { on_click_left = "if [ '{name}' = 'copyq' ]; then copyq toggle; fi" }
+    /// {
+    ///   type = "tray"
+    ///   on_click_left = "notify-send 'Clicked {name}'"
+    ///   on_click_middle = "if [ '{name}' = 'copyq' ]; then copyq toggle; fi"
+    /// }
     /// ```
+    Custom(String),
+}
+
+/// Click action handlers for tray icons
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
+#[serde(default)]
+pub struct TrayClickHandlers {
+    /// Action to perform on left-click.
+    /// See [here](#click-actions) for more information.
     on_click_left: TrayClickAction,
 
     /// Action to perform on right-click.
-    ///
-    /// **Valid options**: `menu`, `default`, `secondary`, `none`, or any custom shell command
-    /// <br>
-    /// **Default**: `menu`
+    /// See [here](#click-actions) for more information.
     on_click_right: TrayClickAction,
 
     /// Action to perform on middle-click.
-    ///
-    /// **Valid options**: `menu`, `default`, `secondary`, `none`, or any custom shell command
-    /// <br>
-    /// **Default**: `none`
+    /// See [here](#click-actions) for more information.
     on_click_middle: TrayClickAction,
 
     /// Action to perform on double-left-click.
-    ///
-    /// **Valid options**: `menu`, `default`, `secondary`, `none`, or any custom shell command
-    /// <br>
-    /// **Default**: `none`
+    /// See [here](#click-actions) for more information.
     on_click_left_double: TrayClickAction,
 
     /// Action to perform on double-right-click.
-    ///
-    /// **Valid options**: `menu`, `default`, `secondary`, `none`, or any custom shell command
-    /// <br>
-    /// **Default**: `none`
+    /// See [here](#click-actions) for more information.
     on_click_right_double: TrayClickAction,
 
     /// Action to perform on double-middle-click.
-    ///
-    /// **Valid options**: `menu`, `default`, `secondary`, `none`, or any custom shell command
-    /// <br>
-    /// **Default**: `none`
+    /// See [here](#click-actions) for more information.
     on_click_middle_double: TrayClickAction,
 }
 
@@ -143,34 +146,87 @@ impl Default for TrayClickAction {
 }
 
 #[derive(Debug, Deserialize, Clone, PartialEq)]
-#[cfg_attr(feature = "extras", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "extras", derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(default)]
 pub struct TrayModule {
     /// Requests that icons from the theme be used over the item-provided item.
     /// Most items only provide one or the other so this will have no effect in most circumstances.
-    ///
-    /// **Default**: `true`
     prefer_theme_icons: bool,
 
     /// Size in pixels to display the tray icons as.
-    ///
-    /// **Default**: `16`
     icon_size: u32,
 
     /// The direction in which to pack tray icons.
-    ///
-    /// **Valid options**: `horizontal`, `vertical`
-    /// <br>
-    /// **Default**: `horizontal` for horizontal bars, `vertical` for vertical bars
+    #[cfg_attr(feature = "extras", schemars(extend("default" = "[matches bar orientation]")))]
     direction: Option<ModuleOrientation>,
 
-    /// Click action handlers for tray icons
-    #[serde(flatten)]
-    click_handlers: TrayClickHandlers,
+    /// Order in which icons are displayed from left to right or top to bottom.
+    /// This takes a list of icon IDs, as determined the host program;
+    /// these are case-insensitive.
+    ///
+    /// Icons added to the tray which are not present in the list
+    /// will be shown after sorted entries in the order they are added.
+    ///
+    /// Assuming Ironbar is running with at least one tray module,
+    /// icon names can be queried using `ironbar var list tray`.
+    ///
+    /// Some common application IDs:
+    ///
+    ///   - Element: `Element_status_icon_1`
+    ///   - OBS: `obs`
+    ///   - Proton Mail: `Proton Mail Bridge`
+    ///   - Proton VPN: `proton.vpn.app.gtk`
+    ///   - Discord: `discord_status_icon_1`
+    ///   - Vesktop: `vesktop_status_icon_1`
+    ///   - Nextcloud: `Nextcloud`
+    ///   - KeePassXC: `KeePassXC`
+    ///   - Steam: `steam`
+    ///   - Tidal: `tidal-hifi_status_icon_1`
+    icon_order: Vec<String>,
 
     /// See [common options](module-level-options#common-options).
     #[serde(flatten)]
     pub common: Option<CommonConfig>,
+
+    // -- Common Overrides --
+    /// Click action handlers for tray icons.
+    ///
+    /// Click actions can be one of the following built-in actions, or any custom shell command:
+    ///
+    /// **Built-in actions:**
+    /// - `menu` - Opens the tray icon's popup menu
+    /// - `default` - Triggers the tray icon's default (primary) action
+    /// - `secondary` - Triggers the tray icon's secondary action
+    /// - `none` - Do nothing
+    ///
+    /// **Custom commands:**
+    ///
+    /// Any other string is treated as a custom shell command. Custom commands support the following placeholders:
+    /// - `{name}` - The tray item's identifier/name
+    /// - `{title}` - The tray item's title (if available)
+    /// - `{icon}` - The tray item's icon name (if available)
+    /// - `{address}` - The tray item's internal address
+    ///
+    /// **Examples:**
+    ///
+    /// ```corn
+    /// {
+    ///   type = "tray"
+    ///   on_click_left = "menu"
+    ///   on_click_left_double = "default"
+    /// }
+    /// ```
+    ///
+    /// To run custom commands based on which tray item was clicked:
+    /// ```corn
+    /// {
+    ///   type = "tray"
+    ///   on_click_left = "notify-send 'Clicked {name}'"
+    ///   on_click_middle = "if [ '{name}' = 'copyq' ]; then copyq toggle; fi"
+    /// }
+    /// ```
+    #[serde(flatten)]
+    click_handlers: TrayClickHandlers,
 }
 
 impl Default for TrayModule {
@@ -179,6 +235,7 @@ impl Default for TrayModule {
             prefer_theme_icons: true,
             icon_size: default::IconSize::Tiny as u32,
             direction: None,
+            icon_order: Vec::new(),
             click_handlers: TrayClickHandlers::default(),
             common: Some(CommonConfig::default()),
         }
@@ -301,6 +358,7 @@ impl Module<gtk::Box> for TrayModule {
                 provider,
                 size: self.icon_size,
                 prefer_theme: self.prefer_theme_icons,
+                order: self.icon_order,
             };
 
             // listen for UI updates
@@ -385,6 +443,57 @@ fn load_icon(
     }
 }
 
+/// Tries to find the closet neighbor to `id`.
+///
+/// If no match was found then returns [None].
+/// If a match is found then the `key` to that neighbor is returned along positional information.
+/// Set to true for before and false for after.
+fn find_closest_neighbor<'a>(
+    id: &str,
+    menus: &'a HashMap<Box<str>, TrayMenu>,
+    ordering: &[String],
+) -> Option<(&'a str, bool)> {
+    fn match_name(a: &str, b: &str) -> bool {
+        a.to_lowercase().contains(&b.to_lowercase())
+    }
+
+    fn update<'a>(key: &mut Option<&'a str>, addr: &'a str, best: &mut Option<usize>, idx: usize) {
+        *best = Some(idx);
+        *key = Some(addr);
+    }
+
+    let id_idx = ordering.iter().position(|s| match_name(id, s))?;
+
+    let mut best = None;
+    let mut key = None;
+
+    for (addr, menu) in menus {
+        let Some(idx) = ordering.iter().position(|s| match_name(&menu.id, s)) else {
+            continue;
+        };
+
+        if (id_idx as i32 - idx as i32).abs() == 1 {
+            update(&mut key, addr, &mut best, idx);
+            break;
+        }
+
+        let Some(best) = &mut best else {
+            update(&mut key, addr, &mut best, idx);
+            continue;
+        };
+
+        if (id_idx as i32 - idx as i32).abs() < (id_idx as i32 - *best as i32).abs() {
+            *best = idx;
+            key = Some(addr);
+        }
+    }
+
+    let key = key?;
+    let idx = best?;
+
+    Some((key, id_idx < idx))
+}
+
 /// Handles UI updates as callback,
 /// getting the diff since the previous update and applying it to the menu.
 fn on_update(
@@ -402,8 +511,20 @@ fn on_update(
             let mut menu_item =
                 TrayMenu::new(&address, *item, activated_channel.clone(), click_handlers);
 
-            let x: Option<&gtk::Widget> = None;
-            container.insert_child_after(&menu_item.widget, x);
+            let key_order = find_closest_neighbor(&menu_item.id, menus, &icon_config.order);
+            let widget = if let Some((key, _)) = key_order {
+                menus.get(key).map(|menu| &menu.widget)
+            } else {
+                None
+            };
+
+            container.insert_child_after(&menu_item.widget, widget);
+            if let Some((_, order)) = key_order
+                && let Some(widget) = widget
+                && order
+            {
+                container.reorder_child_after(widget, Some(&menu_item.widget));
+            }
 
             // Register both a fallback label and a picture synchronously so
             // the widget tree is always consistent. The picture is populated
@@ -516,7 +637,10 @@ fn on_update(
         Event::Remove(address) => {
             debug!("Removing tray item at '{address}'");
 
-            if let Some(menu) = menus.get(address.as_str()) {
+            if let Some(menu) = menus.remove(address.as_str()) {
+                if let Some(child) = menu.widget.last_child() {
+                    child.unparent(); // removing popover
+                }
                 container.remove(&menu.widget);
             }
         }

@@ -2,7 +2,7 @@ use crate::bar::create_bar;
 use crate::channels::{AsyncSenderExt, MpscReceiverExt};
 use crate::config::diff::{BarDiffAction, ConfigDiff, MonitorDiff, MonitorUpdateDiffAction};
 use crate::config::{BarConfig, Config, MonitorConfig};
-use crate::{Ironbar, find_monitor_for_output, load_output_bars_for, spawn};
+use crate::{Ironbar, find_monitor_for_output, load_output_bars_for, lock, spawn};
 use gtk::Application;
 use gtk::gdk::Monitor;
 use notify::event::{DataChange, ModifyKind};
@@ -55,12 +55,12 @@ pub fn install(path: &Path, app: &Application, ironbar: &Rc<Ironbar>) {
         }
     });
 
-    let wl = ironbar.clients.borrow_mut().wayland();
-    let outputs = wl.output_info_all();
+    let wl = lock!(ironbar.clients).wayland();
 
     let ironbar = ironbar.clone();
 
     rx.recv_glib(app, move |app, ()| {
+        let outputs = wl.output_info_all();
         let old_config = <RefCell<Config> as Clone>::clone(&ironbar.config).into_inner();
 
         ironbar.reload_config();
@@ -68,11 +68,12 @@ pub fn install(path: &Path, app: &Application, ironbar: &Rc<Ironbar>) {
         let new_config = ironbar.config.clone();
 
         let diff = ConfigDiff::diff(&old_config, &new_config.borrow());
+        debug!("config diff: {diff:?}");
 
         if diff.icon_theme || diff.icon_overrides {
             let provider = ironbar.image_provider();
             provider.set_icon_theme(new_config.borrow().icon_theme.as_deref());
-            provider.set_overrides(&mut new_config.borrow_mut().icon_overrides);
+            provider.set_overrides(&new_config.borrow_mut().icon_overrides);
 
             // Icon theme changes only apply when images are re-rendered.
             // In that case, it's far easier to drop everything and reload from scratch
@@ -90,6 +91,10 @@ pub fn install(path: &Path, app: &Application, ironbar: &Rc<Ironbar>) {
                   bar_config: BarConfig,
                   mon_name: &str,
                   monitor: &Monitor| {
+                if diff.is_empty() {
+                    return;
+                }
+
                 let mut bars = ironbar.bars.borrow_mut();
                 let Some(bar) = bars.get_mut(position) else {
                     error!("failed to find bar for monitor {mon_name}");
