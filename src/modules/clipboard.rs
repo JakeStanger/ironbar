@@ -60,8 +60,8 @@ pub struct ClipboardModule {
     // Leave unset to use the screen height.
     max_popup_height: Option<i32>,
 
-    /// Set the maximum width of an item in characters.
-    /// Characters beyond this limit will be truncated. It applies per line in each item.
+    /// The maximum width of an item in characters.
+    /// Characters beyond this limit will be [truncated](#truncate). This is applied to every line for every item.
     max_char_width: Option<i32>,
 
     /// Closes the popup upon copying an entry.
