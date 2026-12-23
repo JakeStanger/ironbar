@@ -9,6 +9,7 @@
     feature = "music",
     feature = "notifications",
     feature = "workspaces",
+    feature = "network",
     feature = "network_manager",
     feature = "power_profiles"
 ))]
@@ -26,6 +27,7 @@ mod provider;
     feature = "music",
     feature = "notifications",
     feature = "workspaces",
+    feature = "network",
     feature = "network_manager",
     feature = "power_profiles"
 ))]
