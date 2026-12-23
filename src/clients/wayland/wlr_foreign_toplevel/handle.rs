@@ -128,14 +128,11 @@ where
             Event::State { state } => {
                 // state is received as a `Vec<u8>` where every 4 bytes make up a `u32`
                 // the u32 then represents a value in the `State` enum.
-                assert_eq!(state.len() % 4, 0);
-                let state = (0..state.len() / 4)
-                    .map(|i| {
-                        let slice: [u8; 4] = state[i * 4..i * 4 + 4]
-                            .try_into()
-                            .expect("Received invalid state length");
-                        u32::from_le_bytes(slice)
-                    })
+                let state = state
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|b| u32::from_ne_bytes(*b))
                     .collect::<HashSet<_>>();
 
                 lock!(data.inner).pending_info.focused = state.contains(&STATE_ACTIVE);
