@@ -4,21 +4,23 @@ mod open_state;
 
 use self::button::Button;
 use crate::channels::{AsyncSenderExt, BroadcastReceiverExt};
-use crate::clients::compositor::{Workspace, WorkspaceClient, WorkspaceUpdate};
+use crate::clients::Client as _;
+use crate::clients::workspaces::{self, Event, Workspace};
 use crate::config::{CommonConfig, LayoutConfig, default};
 use crate::gtk_helpers::{IronbarGlibExt, IronbarGtkExt};
 use crate::modules::workspaces::button_map::{ButtonMap, Identifier};
 use crate::modules::workspaces::open_state::OpenState;
 use crate::modules::{Module, ModuleInfo, ModuleParts, WidgetContext};
-use crate::{image, lock, module_impl, spawn};
-use color_eyre::{Report, Result};
+use crate::{image, module_impl, spawn};
+use color_eyre::Result;
 use gtk::prelude::*;
 use serde::Deserialize;
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::rc::Rc;
+use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
-use tracing::{debug, trace, warn};
+use tracing::{error, trace, warn};
 
 #[derive(Debug, Deserialize, Default, Clone, Copy, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -45,6 +47,11 @@ pub enum SortOrder {
     Name,
 
     /// Shows workspaces in the order of their index within the compositor.
+    ///
+    /// :::note
+    /// This is only supported on Sway, Hyprland and Niri
+    /// due to limitations of the protocol.
+    /// :::
     Index,
 }
 
@@ -236,7 +243,7 @@ pub struct WorkspaceItemContext {
     name_map: HashMap<String, String>,
     icon_size: i32,
     image_provider: image::Provider,
-    tx: mpsc::Sender<i64>,
+    tx: mpsc::Sender<usize>,
     format_named: String,
     format_unnamed: String,
 }
@@ -307,8 +314,8 @@ fn reorder_workspaces(container: &gtk::Box, sort_order: SortOrder) {
 }
 
 impl Module<gtk::Box> for WorkspacesModule {
-    type SendMessage = WorkspaceUpdate;
-    type ReceiveMessage = i64;
+    type SendMessage = Event;
+    type ReceiveMessage = usize;
 
     module_impl!("workspaces");
 
@@ -318,31 +325,48 @@ impl Module<gtk::Box> for WorkspacesModule {
         context: &WidgetContext<Self::SendMessage, Self::ReceiveMessage>,
         mut rx: mpsc::Receiver<Self::ReceiveMessage>,
     ) -> Result<()> {
-        let tx = context.tx.clone();
-        let client = lock!(context.ironbar.clients).workspaces()?;
-        // Subscribe & send events
-        spawn(async move {
-            let mut srx = client.subscribe();
+        let client = context.try_client::<workspaces::Client>()?;
 
-            trace!("Set up workspace subscription");
+        // listen to workspace events
+        {
+            let client = client.clone();
+            let mut rx = client.subscribe();
+            let tx = context.tx.clone();
 
-            while let Ok(payload) = srx.recv().await {
-                debug!("Received update: {payload:?}");
-                tx.send_update(payload).await;
-            }
-        });
+            spawn(async move {
+                match client.state().await {
+                    Ok(state) => {
+                        for workspace in state.workspaces {
+                            tx.send_update(Event::Add(workspace)).await;
+                        }
+                    }
+                    Err(err) => error!("{err:?}"),
+                }
 
-        let client = context.try_client::<dyn WorkspaceClient>()?;
+                loop {
+                    match rx.recv().await {
+                        Ok(event) => tx.send_update(event).await,
+                        Err(RecvError::Lagged(count)) => {
+                            warn!("Workspaces module lagged behind by {count} events");
+                        }
+                        Err(RecvError::Closed) => {
+                            error!("Workspaces client unexpectedly closed");
+                            break;
+                        }
+                    }
+                }
+            });
+        }
 
-        // Change workspace focus
+        // listen to ui events
         spawn(async move {
             trace!("Setting up UI event handler");
 
             while let Some(id) = rx.recv().await {
-                client.focus(id);
+                if let Err(err) = client.focus(id) {
+                    error!("{err:?}");
+                }
             }
-
-            Ok::<(), Report>(())
         });
 
         Ok(())
@@ -377,22 +401,8 @@ impl Module<gtk::Box> for WorkspacesModule {
         let favorites = Rc::new(favorites);
 
         for favorite in &*favorites {
-            // Ensure numbered favorites actually refer to their respective numbered workspaces
-            let (id, index) = match favorite.parse::<i64>() {
-                Ok(num) => (num, num),
-                Err(_err) => {
-                    debug!("favorite name {favorite} failed to parse as i64");
-                    (-1, 0)
-                }
-            };
-            let btn = Button::new(
-                id,
-                index,
-                favorite,
-                info.output_name,
-                OpenState::Closed,
-                &item_context,
-            );
+            let index = favorite.parse::<i64>().unwrap_or_default();
+            let btn = Button::new(None, index, favorite, OpenState::Closed, &item_context);
 
             btn.button().set_tag("workspace_index", index);
             container.append(btn.button());
@@ -403,184 +413,59 @@ impl Module<gtk::Box> for WorkspacesModule {
             let container = container.clone();
             let output_name = info.output_name.to_string();
 
-            // keep track of whether init event has fired previously
-            // since it fires for every workspace subscriber
-            let mut has_initialized = false;
-
-            let add_workspace = {
+            let update_workspace = {
                 let container = container.clone();
-                let item_context = item_context.clone();
                 let favorites = favorites.clone();
                 move |workspace: Workspace, button_map: &mut ButtonMap| {
-                    if favorites.contains(&workspace.name) {
-                        let btn = button_map
-                            .get_mut(&Identifier::Name(workspace.name.clone()))
-                            .expect("favorite to exist");
+                    let shown = !self.hidden.contains(&workspace.name)
+                        && (self.all_monitors || workspace.monitors.contains(&output_name));
 
-                        // set an ID to track the open workspace for the favourite
-                        btn.set_workspace_id(workspace.id);
-                        btn.set_monitor(&workspace.monitor);
-                        btn.set_open_state(workspace.visibility.into());
-                        let label = item_context.format_label(&workspace.name, workspace.index);
-                        btn.set_label(&label);
-
-                        btn.button().set_tag("workspace_index", workspace.index);
-                    } else if let Some(btn) = button_map.find_button_mut(&workspace) {
-                        let label = item_context.format_label(&workspace.name, workspace.index);
-                        btn.set_label(&label);
-                        btn.set_monitor(&workspace.monitor);
-                        btn.button().set_tag("workspace_index", workspace.index);
+                    let identifier = if favorites.contains(&workspace.name) {
+                        Identifier::Name(workspace.name.clone())
                     } else {
-                        let btn = Button::new(
-                            workspace.id,
-                            workspace.index,
-                            &workspace.name,
-                            &workspace.monitor,
-                            workspace.visibility.into(),
-                            &item_context,
-                        );
+                        Identifier::Id(workspace.id)
+                    };
 
-                        btn.button().set_tag("workspace_index", workspace.index);
+                    // the workspace may have been renamed or moved away from its previous button
+                    let keep = shown.then_some(&identifier);
+                    release_workspace(&container, button_map, workspace.id, keep);
 
-                        container.append(btn.button());
-                        btn.button().set_visible(true);
-
-                        button_map.insert(Identifier::Id(workspace.id), btn);
-                    }
-                }
-            };
-
-            let remove_workspace = {
-                let container = container.clone();
-                let favorites = favorites.clone();
-                move |id: i64, button_map: &mut ButtonMap| {
-                    // Prevent what ends up effectively being permanently disabling favorite
-                    // workspace buttons
-                    if favorites.contains(&id.to_string()) {
+                    if !shown {
                         return;
                     }
-                    // since other favourites use name identifiers,
-                    // we can safely remove using ID here and favourites will remain
-                    if let Some(button) = button_map.remove(&Identifier::Id(id)) {
-                        container.remove(button.button());
-                    } else {
-                        // otherwise we do a deep search and use the button's cached ID
-                        if let Some(button) = button_map.find_button_by_id_mut(id) {
-                            button.set_workspace_id(-1);
-                            button.set_open_state(OpenState::Closed);
-                        }
-                    }
-                }
-            };
 
-            macro_rules! reorder {
-                () => {
+                    let btn = button_map.entry(identifier).or_insert_with(|| {
+                        let btn = Button::new(
+                            None,
+                            workspace.index,
+                            &workspace.name,
+                            OpenState::Hidden,
+                            &item_context,
+                        );
+                        container.append(btn.button());
+                        btn
+                    });
+
+                    btn.set_workspace_id(Some(workspace.id));
+                    btn.set_label(&item_context.format_label(&workspace.name, workspace.index));
+                    btn.button().set_widget_name(&workspace.name);
+                    btn.button().set_tag("workspace_index", workspace.index);
+                    btn.set_open_state(workspace.visibility.into());
+                    btn.set_urgent(workspace.urgent);
+
                     if self.sort != SortOrder::Added {
                         reorder_workspaces(&container, self.sort);
                     }
-                };
-            }
+                }
+            };
 
             context
                 .subscribe()
                 .recv_glib((), move |(), event| match event {
-                    WorkspaceUpdate::Init(workspaces) => {
-                        if has_initialized {
-                            return;
-                        }
-
-                        trace!("Creating workspace buttons");
-
-                        for workspace in workspaces
-                            .into_iter()
-                            .filter(|w| self.all_monitors || w.monitor == output_name)
-                            .filter(|w| !self.hidden.contains(&w.name))
-                        {
-                            add_workspace(workspace, &mut button_map);
-                        }
-
-                        reorder!();
-
-                        has_initialized = true;
+                    Event::Add(workspace) | Event::Update(workspace) => {
+                        update_workspace(workspace, &mut button_map);
                     }
-                    WorkspaceUpdate::Add(workspace) if has_initialized => {
-                        if !self.hidden.contains(&workspace.name)
-                            && (self.all_monitors || workspace.monitor == output_name)
-                        {
-                            add_workspace(workspace, &mut button_map);
-                        }
-
-                        reorder!();
-                    }
-                    WorkspaceUpdate::Remove(id) => remove_workspace(id, &mut button_map),
-                    WorkspaceUpdate::Move(workspace) if has_initialized => {
-                        if self.all_monitors {
-                            if !self.hidden.contains(&workspace.name) {
-                                add_workspace(workspace, &mut button_map);
-                                reorder!();
-                            }
-                            return;
-                        }
-
-                        if workspace.monitor == output_name
-                            && !self.hidden.contains(&workspace.name)
-                        {
-                            add_workspace(workspace, &mut button_map);
-                            reorder!();
-                        } else {
-                            remove_workspace(workspace.id, &mut button_map);
-                        }
-                    }
-                    WorkspaceUpdate::Focus { old, new } if has_initialized => {
-                        // Open states are calculated here rather than using the workspace visibility
-                        // as that seems to come back wrong, at least on Hyprland.
-                        // Likely a deeper issue that needs exploring.
-
-                        // Exactly one monitor should be focused. Update old buttons in the same monitor.
-                        for button in button_map.values_mut() {
-                            if let Some(open_state) =
-                                new_state_for_button(button, &new, old.as_ref())
-                            {
-                                button.set_open_state(open_state);
-                            }
-                        }
-                    }
-                    WorkspaceUpdate::Rename { id, name } if has_initialized => {
-                        let button = if let Some(button) = button_map.get_mut(&Identifier::Id(id)) {
-                            Some(button)
-                        } else {
-                            button_map.get_mut(&Identifier::Name(name.clone()))
-                        };
-
-                        if let Some(button) = button {
-                            let index = button
-                                .button()
-                                .get_tag::<i64>("workspace_index")
-                                .copied()
-                                .unwrap_or(0);
-
-                            let display_name = item_context.format_label(&name, index);
-
-                            button.set_label(&display_name);
-                            button.button().set_widget_name(&name);
-                        }
-                    }
-                    WorkspaceUpdate::Urgent { id, urgent } if has_initialized => {
-                        if let Some(button) = button_map
-                            .get(&Identifier::Id(id))
-                            .or_else(|| button_map.find_button_by_id(id))
-                        {
-                            button.set_urgent(urgent);
-                        }
-                    }
-                    WorkspaceUpdate::Unknown if has_initialized => {
-                        warn!("received unknown type workspace event");
-                    }
-                    // Avoids race conditions where e.g. we process workspace moves fired _before_
-                    // we could send the WorkspaceUpdate::Init() event, resulting in duplicate
-                    // workspaces.
-                    // https://github.com/JakeStanger/ironbar/issues/1196#issuecomment-3407036546
-                    _ => warn!("ignoring workspace event received before initialization"),
+                    Event::Remove(id) => release_workspace(&container, &mut button_map, id, None),
                 });
         }
 
@@ -591,29 +476,33 @@ impl Module<gtk::Box> for WorkspacesModule {
     }
 }
 
-fn new_state_for_button(
-    button: &Button,
-    new: &Workspace,
-    old: Option<&Workspace>,
-) -> Option<OpenState> {
-    if button.open_state() == OpenState::Closed {
-        None
-    } else if button.monitor() == new.monitor {
-        if button.workspace_id() == new.id {
-            Some(OpenState::Focused)
-        } else {
-            Some(OpenState::Hidden)
+/// Detaches workspace `id` from all buttons except `keep`,
+/// removing its button, or closing it for favourites.
+fn release_workspace(
+    container: &gtk::Box,
+    button_map: &mut ButtonMap,
+    id: usize,
+    keep: Option<&Identifier>,
+) {
+    for identifier in button_map.identifiers_for(id) {
+        if Some(&identifier) == keep {
+            continue;
         }
-    } else if let Some(old) = old
-        && old.id == button.workspace_id()
-    {
-        if new.monitor == old.monitor {
-            Some(OpenState::Hidden)
-        } else {
-            Some(OpenState::Visible)
+
+        match identifier {
+            Identifier::Id(_) => {
+                if let Some(button) = button_map.remove(&identifier) {
+                    container.remove(button.button());
+                }
+            }
+            Identifier::Name(_) => {
+                if let Some(button) = button_map.get_mut(&identifier) {
+                    button.set_workspace_id(None);
+                    button.set_open_state(OpenState::Closed);
+                    button.set_urgent(false);
+                }
+            }
         }
-    } else {
-        None
     }
 }
 

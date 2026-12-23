@@ -1,6 +1,8 @@
+#[cfg(any(feature = "keyboard", feature = "bindmode"))]
 use crate::register_fallible_client;
 use std::fmt::{Debug, Display, Formatter};
 use std::sync::Arc;
+#[cfg(any(feature = "keyboard", feature = "bindmode"))]
 use thiserror::Error;
 use tokio::sync::broadcast;
 use tracing::debug;
@@ -12,6 +14,7 @@ pub mod niri;
 #[cfg(feature = "sway")]
 pub mod sway;
 
+#[cfg(any(feature = "keyboard", feature = "bindmode"))]
 #[derive(Debug, Error)]
 pub enum Error {
     #[error("{0} is unsupported by compositor. The following are supported: {1:?}")]
@@ -22,6 +25,7 @@ pub enum Error {
     Other(#[from] Box<dyn std::error::Error + Send + Sync>),
 }
 
+#[cfg(any(feature = "keyboard", feature = "bindmode"))]
 pub type Result<T> = std::result::Result<T, Error>;
 
 pub enum Compositor {
@@ -114,71 +118,29 @@ impl Compositor {
         }
     }
 
-    /// Creates a new instance of
-    /// the workspace client for the current compositor.
+    /// Creates the IPC client supplementing ext-workspace,
+    /// if supported for the current compositor.
     #[cfg(feature = "workspaces")]
+    #[allow(unused_variables, reason = "only used by some compositors")]
     pub fn create_workspace_client(
         clients: &mut super::Clients,
-    ) -> Result<Arc<dyn WorkspaceClient + Send + Sync>> {
+    ) -> Option<Arc<dyn WorkspaceClient>> {
         let current = Self::get_current();
         debug!("Getting workspace client for: {current}");
         match current {
             #[cfg(feature = "workspaces+sway")]
-            Self::Sway => Ok(clients.sway().map_err(|err| Error::Other(err.into()))?),
+            Self::Sway => match clients.sway() {
+                Ok(client) => Some(client),
+                Err(err) => {
+                    tracing::error!("failed to connect to sway IPC: {err:?}");
+                    None
+                }
+            },
             #[cfg(feature = "workspaces+hyprland")]
-            Self::Hyprland => Ok(clients.hyprland()),
+            Self::Hyprland => Some(clients.hyprland()),
             #[cfg(feature = "workspaces+niri")]
-            Self::Niri => Ok(Arc::new(niri::Client::new())),
-            Self::Unsupported => Err(Error::Unsupported(
-                "workspaces",
-                &["sway", "hyprland", "niri"],
-            )),
-            #[allow(unreachable_patterns)]
-            _ => Err(Error::Disabled("workspaces")),
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct Workspace {
-    /// Unique identifier
-    pub id: i64,
-    /// The workspace index (e.g. for sorting)
-    pub index: i64,
-    /// Workspace friendly name
-    pub name: String,
-    /// Name of the monitor (output) the workspace is located on
-    pub monitor: String,
-    /// How visible the workspace is
-    pub visibility: Visibility,
-}
-
-/// Indicates workspace visibility.
-/// Visible workspaces have a boolean flag to indicate if they are also focused.
-#[derive(Debug, Copy, Clone)]
-pub enum Visibility {
-    Visible { focused: bool },
-    Hidden,
-}
-
-impl Visibility {
-    pub fn visible() -> Self {
-        Self::Visible { focused: false }
-    }
-
-    pub fn focused() -> Self {
-        Self::Visible { focused: true }
-    }
-
-    pub fn is_visible(self) -> bool {
-        matches!(self, Self::Visible { .. })
-    }
-
-    pub fn is_focused(self) -> bool {
-        if let Self::Visible { focused } = self {
-            focused
-        } else {
-            false
+            Self::Niri => Some(Arc::new(niri::Client::new())),
+            _ => None,
         }
     }
 }
@@ -186,39 +148,6 @@ impl Visibility {
 #[derive(Debug, Clone)]
 #[cfg(feature = "keyboard")]
 pub struct KeyboardLayoutUpdate(pub String);
-
-#[derive(Debug, Clone)]
-#[cfg(feature = "workspaces")]
-pub enum WorkspaceUpdate {
-    /// Provides an initial list of workspaces.
-    /// This is re-sent to all subscribers when a new subscription is created.
-    Init(Vec<Workspace>),
-    Add(Workspace),
-    Remove(i64),
-    Move(Workspace),
-    /// Declares focus moved from the old workspace to the new.
-    Focus {
-        old: Option<Workspace>,
-        new: Workspace,
-    },
-
-    Rename {
-        id: i64,
-        name: String,
-    },
-
-    /// The urgent state of a node changed.
-    Urgent {
-        id: i64,
-        urgent: bool,
-    },
-
-    /// An update was triggered by the compositor but this was not mapped by Ironbar.
-    ///
-    /// This is purely used for ergonomics within the compositor clients
-    /// and should be ignored by consumers.
-    Unknown,
-}
 
 #[derive(Clone, Debug)]
 #[cfg(feature = "bindmode")]
@@ -229,17 +158,49 @@ pub struct BindModeUpdate {
     pub pango_markup: bool,
 }
 
+/// Identifies a workspace across IPC and ext-workspace.
 #[cfg(feature = "workspaces")]
-pub trait WorkspaceClient: Debug + Send + Sync {
-    /// Requests the workspace with this id is focused.
-    fn focus(&self, id: i64);
-
-    /// Creates a new to workspace event receiver.
-    fn subscribe(&self) -> broadcast::Receiver<WorkspaceUpdate>;
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct WorkspaceKey {
+    pub output: String,
+    // names alone are not unique on niri, where unnamed workspaces are named by per-output index
+    pub name: String,
 }
 
 #[cfg(feature = "workspaces")]
-register_fallible_client!(dyn WorkspaceClient, workspaces);
+impl WorkspaceKey {
+    pub fn new(output: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            output: output.into(),
+            name: name.into(),
+        }
+    }
+}
+
+#[cfg(feature = "workspaces")]
+#[derive(Debug, Clone)]
+pub enum WorkspaceUpdate {
+    Focused(WorkspaceKey),
+    /// Workspace position, for compositors without reliable ext-workspace coordinates.
+    Index(WorkspaceKey, i64),
+}
+
+#[cfg(feature = "workspaces")]
+#[derive(Debug, Clone, Default)]
+pub struct WorkspaceState {
+    pub focused: Option<WorkspaceKey>,
+    pub indices: Vec<(WorkspaceKey, i64)>,
+}
+
+/// Supplies information the ext-workspace protocol lacks, via compositor IPC.
+#[cfg(feature = "workspaces")]
+pub trait WorkspaceClient: Debug + Send + Sync {
+    /// Gets the current focus and index hints.
+    /// Call after `subscribe` to avoid missing events in between.
+    fn state(&self) -> WorkspaceState;
+
+    fn subscribe(&self) -> broadcast::Receiver<WorkspaceUpdate>;
+}
 
 #[cfg(feature = "keyboard")]
 pub trait KeyboardLayoutClient: Debug + Send + Sync {

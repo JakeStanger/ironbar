@@ -2,27 +2,23 @@
 use super::{BindModeClient, BindModeUpdate};
 #[cfg(feature = "keyboard+hyprland")]
 use super::{KeyboardLayoutClient, KeyboardLayoutUpdate};
-use super::{Visibility, Workspace};
 use crate::channels::SyncSenderExt;
 use crate::{arc_mut, lock, spawn_blocking};
-use hyprland::Result;
-use hyprland::ctl::switch_xkb_layout;
-use hyprland::data::{Devices, Workspace as HWorkspace};
-use hyprland::dispatch::{Dispatch, DispatchType, WorkspaceIdentifierWithSpecial};
+#[cfg(any(feature = "keyboard+hyprland", feature = "bindmode+hyprland"))]
 use hyprland::event_listener::EventListener;
-use hyprland::prelude::*;
-use hyprland::shared::{HyprDataVec, WorkspaceType};
+#[cfg(feature = "keyboard+hyprland")]
+use hyprland::{ctl::switch_xkb_layout, data::Devices, prelude::*};
 #[cfg(feature = "workspaces+hyprland")]
-use serde::Deserialize;
-#[cfg(feature = "workspaces+hyprland")]
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 #[cfg(feature = "workspaces+hyprland")]
 use std::{collections::HashMap, os::unix::net::UnixStream};
 use tokio::sync::broadcast::{Receiver, Sender, channel};
-use tracing::{debug, error, info, warn};
+use tracing::error;
+#[cfg(any(feature = "keyboard+hyprland", feature = "bindmode+hyprland"))]
+use tracing::{debug, info};
 
-#[cfg(feature = "workspaces")]
-use super::WorkspaceUpdate;
+#[cfg(feature = "workspaces+hyprland")]
+use super::{WorkspaceKey, WorkspaceState, WorkspaceUpdate};
 
 #[cfg(feature = "workspaces+hyprland")]
 #[derive(Debug, thiserror::Error)]
@@ -59,9 +55,9 @@ impl<T: Clone> TxRx<T> {
 pub struct Client {
     #[cfg(feature = "workspaces+hyprland")]
     workspace: TxRx<WorkspaceUpdate>,
-
+    /// Workspace state as last sent to subscribers.
     #[cfg(feature = "workspaces+hyprland")]
-    use_lua_dispatch: bool,
+    workspace_state: std::sync::Arc<std::sync::Mutex<WorkspaceState>>,
 
     #[cfg(feature = "keyboard+hyprland")]
     keyboard_layout: TxRx<KeyboardLayoutUpdate>,
@@ -76,22 +72,23 @@ impl Client {
             #[cfg(feature = "workspaces+hyprland")]
             workspace: TxRx::new(),
             #[cfg(feature = "workspaces+hyprland")]
-            use_lua_dispatch: detect_lua_config(),
+            workspace_state: arc_mut!(WorkspaceState::default()),
             #[cfg(feature = "keyboard+hyprland")]
             keyboard_layout: TxRx::new(),
             #[cfg(feature = "bindmode+hyprland")]
             bindmode: TxRx::new(),
         };
 
+        #[cfg(any(feature = "keyboard+hyprland", feature = "bindmode+hyprland"))]
         instance.listen_events();
+        #[cfg(feature = "workspaces+hyprland")]
+        instance.listen_workspace_events();
         instance
     }
 
+    #[cfg(any(feature = "keyboard+hyprland", feature = "bindmode+hyprland"))]
     fn listen_events(&self) {
         info!("Starting Hyprland event listener");
-
-        #[cfg(feature = "workspaces+hyprland")]
-        let workspace_tx = self.workspace.tx.clone();
 
         #[cfg(feature = "keyboard+hyprland")]
         let keyboard_layout_tx = self.keyboard_layout.tx.clone();
@@ -105,10 +102,6 @@ impl Client {
             // we need a lock to ensure events don't run at the same time
             let lock = arc_mut!(());
 
-            // cache the active workspace since Hyprland doesn't give us the prev active
-            #[cfg(feature = "workspaces+hyprland")]
-            Self::listen_workspace_events(&workspace_tx, &mut event_listener, &lock);
-
             #[cfg(feature = "keyboard+hyprland")]
             Self::listen_keyboard_events(&keyboard_layout_tx, &mut event_listener, &lock);
 
@@ -119,210 +112,6 @@ impl Client {
                 error!("Failed to start listener: {err:#}");
             }
         });
-    }
-
-    #[cfg(feature = "workspaces+hyprland")]
-    fn listen_workspace_events(
-        tx: &Sender<WorkspaceUpdate>,
-        event_listener: &mut EventListener,
-        lock: &std::sync::Arc<std::sync::Mutex<()>>,
-    ) {
-        let active = Self::get_active_workspace().map_or_else(
-            |err| {
-                error!("Failed to get active workspace: {err:#?}");
-                None
-            },
-            Some,
-        );
-        let active = arc_mut!(active);
-
-        {
-            let tx = tx.clone();
-            let lock = lock.clone();
-            let active = active.clone();
-
-            event_listener.add_workspace_added_handler(move |event| {
-                let _lock = lock!(lock);
-                debug!("Added workspace: {event:?}");
-
-                let workspace_name = get_workspace_name(event.name);
-                let prev_workspace = lock!(active);
-
-                let workspace = Self::get_workspace(&workspace_name, prev_workspace.as_ref());
-
-                match workspace {
-                    Ok(Some(workspace)) => {
-                        tx.send_expect(WorkspaceUpdate::Add(workspace));
-                    }
-                    Err(e) => error!("Failed to get workspace: {e:#}"),
-                    _ => {}
-                }
-            });
-        }
-
-        {
-            let tx = tx.clone();
-            let lock = lock.clone();
-            let active = active.clone();
-
-            event_listener.add_workspace_changed_handler(move |event| {
-                let _lock = lock!(lock);
-
-                let mut prev_workspace = lock!(active);
-
-                debug!(
-                    "Received workspace change: {:?} -> {event:?}",
-                    prev_workspace.as_ref().map(|w| &w.id)
-                );
-
-                let workspace_name = get_workspace_name(event.name);
-                let workspace = Self::get_workspace(&workspace_name, prev_workspace.as_ref());
-
-                match workspace {
-                    Ok(Some(workspace)) if !workspace.visibility.is_focused() => {
-                        Self::send_focus_change(&mut prev_workspace, workspace, &tx);
-                    }
-                    Ok(None) => {
-                        error!("Unable to locate workspace");
-                    }
-                    Err(e) => error!("Failed to get workspace: {e:#}"),
-                    _ => {}
-                }
-            });
-        }
-
-        {
-            let tx = tx.clone();
-            let lock = lock.clone();
-            let active = active.clone();
-
-            event_listener.add_active_monitor_changed_handler(move |event_data| {
-                let _lock = lock!(lock);
-                let Some(workspace_type) = event_data.workspace_name else {
-                    warn!("Received active monitor change with no workspace name");
-                    return;
-                };
-
-                let mut prev_workspace = lock!(active);
-
-                debug!(
-                    "Received active monitor change: {:?} -> {workspace_type:?}",
-                    prev_workspace.as_ref().map(|w| &w.name)
-                );
-
-                let workspace_name = get_workspace_name(workspace_type);
-                let workspace = Self::get_workspace(&workspace_name, prev_workspace.as_ref());
-
-                match workspace {
-                    Ok(Some(workspace)) if !workspace.visibility.is_focused() => {
-                        Self::send_focus_change(&mut prev_workspace, workspace, &tx);
-                    }
-                    Ok(None) => {
-                        error!("Unable to locate workspace");
-                    }
-                    Err(e) => error!("Failed to get workspace: {e:#}"),
-                    _ => {}
-                }
-            });
-        }
-
-        {
-            let tx = tx.clone();
-            let lock = lock.clone();
-            let active = active.clone();
-
-            event_listener.add_workspace_moved_handler(move |event_data| {
-                let _lock = lock!(lock);
-                let workspace_type = event_data.name;
-
-                let mut prev_workspace = lock!(active);
-                debug!(
-                    "Received workspace move: {:?} -> {workspace_type:?}",
-                    prev_workspace.as_ref().map(|w| &w.name)
-                );
-
-                let workspace_name = get_workspace_name(workspace_type);
-                let workspace = Self::get_workspace(&workspace_name, prev_workspace.as_ref());
-
-                match workspace {
-                    Ok(Some(workspace)) => {
-                        tx.send_expect(WorkspaceUpdate::Move(workspace.clone()));
-                        if !workspace.visibility.is_focused() {
-                            Self::send_focus_change(&mut prev_workspace, workspace, &tx);
-                        }
-                    }
-                    Ok(None) => {
-                        error!("Unable to locate workspace");
-                    }
-                    Err(e) => error!("Failed to get workspace: {e:#}"),
-                }
-            });
-        }
-
-        {
-            let tx = tx.clone();
-            let lock = lock.clone();
-
-            event_listener.add_workspace_renamed_handler(move |data| {
-                let _lock = lock!(lock);
-                debug!("Received workspace rename: {data:?}");
-
-                tx.send_expect(WorkspaceUpdate::Rename {
-                    id: data.id as i64,
-                    name: data.name,
-                });
-            });
-        }
-
-        {
-            let tx = tx.clone();
-            let lock = lock.clone();
-
-            event_listener.add_workspace_deleted_handler(move |data| {
-                let _lock = lock!(lock);
-                debug!("Received workspace destroy: {data:?}");
-                tx.send_expect(WorkspaceUpdate::Remove(data.id as i64));
-            });
-        }
-
-        {
-            let tx = tx.clone();
-            let lock = lock.clone();
-            let active = active.clone();
-
-            event_listener.add_urgent_state_changed_handler(move |address| {
-                let _lock = lock!(lock);
-                debug!("Received urgent state: {address:?}");
-
-                let clients = match hyprland::data::Clients::get() {
-                    Ok(clients) => clients,
-                    Err(err) => {
-                        error!("Failed to get clients: {err}");
-                        return;
-                    }
-                };
-                clients.iter().find(|c| c.address == address).map_or_else(
-                    || {
-                        error!("Unable to locate client");
-                    },
-                    |c| {
-                        let is_focused = lock!(active)
-                            .as_ref()
-                            .is_some_and(|w| w.id == c.workspace.id as i64);
-
-                        if is_focused {
-                            debug!("Ignoring urgent state on focused workspace");
-                            return;
-                        }
-
-                        tx.send_expect(WorkspaceUpdate::Urgent {
-                            id: c.workspace.id as i64,
-                            urgent: true,
-                        });
-                    },
-                );
-            });
-        }
     }
 
     #[cfg(feature = "keyboard+hyprland")]
@@ -378,6 +167,61 @@ impl Client {
         });
     }
 
+    // the crate's listener dies on named workspaces, which have no numeric ID since Hyprland 0.57.
+    // most workspace events also lack the monitor, so re-read the state and send what changed
+    #[cfg(feature = "workspaces+hyprland")]
+    fn listen_workspace_events(&self) {
+        const EVENTS: &[&str] = &[
+            "workspacev2",
+            "focusedmon",
+            "createworkspacev2",
+            "destroyworkspacev2",
+            "renameworkspace",
+            "moveworkspacev2",
+        ];
+
+        let tx = self.workspace.tx.clone();
+        let state = self.workspace_state.clone();
+
+        spawn_blocking(move || {
+            let stream = match socket_path(".socket2.sock")
+                .and_then(|path| Ok(UnixStream::connect(path)?))
+            {
+                Ok(stream) => stream,
+                Err(err) => {
+                    error!("Failed to connect to Hyprland event socket: {err:#}");
+                    return;
+                }
+            };
+
+            for line in BufReader::new(stream).lines() {
+                let line = match line {
+                    Ok(line) => line,
+                    Err(err) => {
+                        error!("Failed to read Hyprland event: {err:#}");
+                        break;
+                    }
+                };
+
+                let event = line
+                    .split_once(">>")
+                    .map_or(line.as_str(), |(event, _)| event);
+                if !EVENTS.contains(&event) {
+                    continue;
+                }
+
+                let mut state = lock!(state);
+                let new = workspace_state();
+
+                for event in workspace_updates(&state, &new) {
+                    tx.send_expect(event);
+                }
+
+                *state = new;
+            }
+        });
+    }
+
     #[cfg(feature = "bindmode+hyprland")]
     fn listen_bindmode_events(
         bindmode_tx: &Sender<BindModeUpdate>,
@@ -397,99 +241,61 @@ impl Client {
             });
         });
     }
-
-    /// Sends a `WorkspaceUpdate::Focus` event
-    /// and updates the active workspace cache.
-    #[cfg(feature = "workspaces+hyprland")]
-    fn send_focus_change(
-        prev_workspace: &mut Option<Workspace>,
-        workspace: Workspace,
-        tx: &Sender<WorkspaceUpdate>,
-    ) {
-        tx.send_expect(WorkspaceUpdate::Focus {
-            old: prev_workspace.take(),
-            new: workspace.clone(),
-        });
-
-        tx.send_expect(WorkspaceUpdate::Urgent {
-            id: workspace.id,
-            urgent: false,
-        });
-
-        prev_workspace.replace(workspace);
-    }
-
-    /// Gets a workspace by name from the server, given the active workspace if known.
-    #[cfg(feature = "workspaces+hyprland")]
-    fn get_workspace(
-        name: &str,
-        active: Option<&Workspace>,
-    ) -> std::result::Result<Option<Workspace>, WorkspaceError> {
-        let workspace = get_normalized_workspaces()?.into_iter().find_map(|w| {
-            if w.name == name {
-                let vis = Visibility::from((&w, active.map(|w| w.name.as_ref()), &|w| {
-                    create_is_visible()(w)
-                }));
-
-                Some(Workspace::from((vis, w)))
-            } else {
-                None
-            }
-        });
-
-        Ok(workspace)
-    }
-
-    /// Gets the active workspace from the server.
-    fn get_active_workspace() -> Result<Workspace> {
-        let w = HWorkspace::get_active().map(|w| Workspace::from((Visibility::focused(), w)))?;
-        Ok(w)
-    }
 }
 
 #[cfg(feature = "workspaces+hyprland")]
 impl super::WorkspaceClient for Client {
-    fn focus(&self, id: i64) {
-        let res = if self.use_lua_dispatch {
-            let arg = format!("{{workspace=\"{id}\"}}");
-            Dispatch::call(DispatchType::Custom("hl.dsp.focus", &arg))
-        } else {
-            let identifier = WorkspaceIdentifierWithSpecial::Id(id as i32);
-            Dispatch::call(DispatchType::Workspace(identifier))
-        };
-
-        if let Err(e) = res {
-            error!("Couldn't focus workspace '{id}': {e:#}");
-        }
+    fn state(&self) -> WorkspaceState {
+        let mut state = lock!(self.workspace_state);
+        *state = workspace_state();
+        state.clone()
     }
 
     fn subscribe(&self) -> Receiver<WorkspaceUpdate> {
-        let rx = self.workspace.tx.subscribe();
-
-        let active_id = HWorkspace::get_active().ok().map(|active| active.name);
-        let is_visible = create_is_visible();
-
-        match get_normalized_workspaces() {
-            Ok(workspaces) => {
-                let workspaces = workspaces
-                    .into_iter()
-                    .map(|w| {
-                        let vis = Visibility::from((&w, active_id.as_deref(), &is_visible));
-                        Workspace::from((vis, w))
-                    })
-                    .collect();
-
-                self.workspace
-                    .tx
-                    .send_expect(WorkspaceUpdate::Init(workspaces));
-            }
-            Err(e) => {
-                error!("Failed to get workspaces: {e:#}");
-            }
-        }
-
-        rx
+        self.workspace.tx.subscribe()
     }
+}
+
+#[cfg(feature = "workspaces+hyprland")]
+fn workspace_state() -> WorkspaceState {
+    let focused = request_json("j/activeworkspace")
+        .inspect_err(|err| error!("Failed to get active workspace: {err:#}"))
+        .ok()
+        .and_then(|w| {
+            Some(WorkspaceKey::new(
+                w["monitor"].as_str()?,
+                w["name"].as_str()?,
+            ))
+        });
+
+    let indices = get_normalized_workspaces()
+        .inspect_err(|err| error!("Failed to get workspaces: {err:#}"))
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|w| {
+            let key = WorkspaceKey::new(w["monitor"].as_str()?, w["name"].as_str()?);
+            Some((key, w["id"].as_i64()?))
+        })
+        .collect();
+
+    WorkspaceState { focused, indices }
+}
+
+#[cfg(feature = "workspaces+hyprland")]
+fn workspace_updates(old: &WorkspaceState, new: &WorkspaceState) -> Vec<WorkspaceUpdate> {
+    let indices = new
+        .indices
+        .iter()
+        .filter(|entry| !old.indices.contains(entry))
+        .map(|(key, index)| WorkspaceUpdate::Index(key.clone(), *index));
+
+    let focused = new
+        .focused
+        .clone()
+        .filter(|key| old.focused.as_ref() != Some(key))
+        .map(WorkspaceUpdate::Focused);
+
+    indices.chain(focused).collect()
 }
 
 #[cfg(feature = "keyboard+hyprland")]
@@ -548,40 +354,6 @@ impl BindModeClient for Client {
 }
 
 #[cfg(feature = "workspaces+hyprland")]
-fn detect_lua_config() -> bool {
-    match get_hyprland_config_provider() {
-        Ok(provider) => provider == "lua",
-        Err(err) => {
-            warn!("Failed to detect Hyprland config provider, assuming legacy: {err}");
-            false
-        }
-    }
-}
-
-#[cfg(feature = "workspaces+hyprland")]
-#[derive(Deserialize)]
-struct HyprlandStatus {
-    #[serde(rename = "configProvider")]
-    config_provider: String,
-}
-
-#[cfg(feature = "workspaces+hyprland")]
-fn get_hyprland_config_provider() -> std::result::Result<String, WorkspaceError> {
-    let runtime_dir = std::env::var("XDG_RUNTIME_DIR")
-        .or_else(|_| std::env::var("UID").map(|uid| format!("/run/user/{uid}")))?;
-    let instance = std::env::var("HYPRLAND_INSTANCE_SIGNATURE")?;
-    let socket_path = format!("{runtime_dir}/hypr/{instance}/.socket.sock");
-
-    let mut stream = UnixStream::connect(socket_path)?;
-    stream.write_all(b"j/status")?;
-
-    let mut response = String::new();
-    stream.read_to_string(&mut response)?;
-
-    Ok(serde_json::from_str::<HyprlandStatus>(&response)?.config_provider)
-}
-
-#[cfg(feature = "workspaces+hyprland")]
 fn normalize_workspace_ids(
     data: &mut serde_json::Value,
 ) -> std::result::Result<(), WorkspaceError> {
@@ -625,28 +397,60 @@ fn normalize_workspace_ids(
 }
 
 #[cfg(feature = "workspaces+hyprland")]
-fn get_normalized_workspaces() -> std::result::Result<Vec<HWorkspace>, WorkspaceError> {
-    let runtime_dir = std::env::var("XDG_RUNTIME_DIR")?;
-    let instance = std::env::var("HYPRLAND_INSTANCE_SIGNATURE")?;
-    let socket_path = format!("{runtime_dir}/hypr/{instance}/.socket.sock");
+fn get_normalized_workspaces() -> std::result::Result<Vec<serde_json::Value>, WorkspaceError> {
+    let mut data = request_json("j/workspaces")?;
 
-    let mut stream = UnixStream::connect(socket_path)?;
-    stream.write_all(b"j/workspaces")?;
+    normalize_workspace_ids(&mut data)?;
+
+    match data {
+        serde_json::Value::Array(workspaces) => Ok(workspaces),
+        _ => Err(WorkspaceError::ExpectedWorkspaceArray),
+    }
+}
+
+#[cfg(feature = "workspaces+hyprland")]
+fn socket_path(socket: &str) -> std::result::Result<String, WorkspaceError> {
+    let runtime_dir = std::env::var("XDG_RUNTIME_DIR")
+        .or_else(|_| std::env::var("UID").map(|uid| format!("/run/user/{uid}")))?;
+    let instance = std::env::var("HYPRLAND_INSTANCE_SIGNATURE")?;
+    Ok(format!("{runtime_dir}/hypr/{instance}/{socket}"))
+}
+
+#[cfg(feature = "workspaces+hyprland")]
+fn request_json(command: &str) -> std::result::Result<serde_json::Value, WorkspaceError> {
+    let mut stream = UnixStream::connect(socket_path(".socket.sock")?)?;
+    stream.write_all(command.as_bytes())?;
 
     let mut response = String::new();
     stream.read_to_string(&mut response)?;
 
-    let mut data: serde_json::Value = serde_json::from_str(&response)?;
-
-    normalize_workspace_ids(&mut data)?;
-
-    Ok(serde_json::from_value(data)?)
+    Ok(serde_json::from_str(&response)?)
 }
 
 #[cfg(all(test, feature = "workspaces+hyprland"))]
 mod tests {
-    use super::{WorkspaceError, normalize_workspace_ids};
+    use super::{
+        WorkspaceError, WorkspaceKey, WorkspaceState, WorkspaceUpdate, normalize_workspace_ids,
+        workspace_updates,
+    };
     use serde_json::json;
+
+    #[test]
+    fn only_changes_are_sent() {
+        let key = |name: &str| WorkspaceKey::new("A", name);
+        let old = WorkspaceState {
+            focused: Some(key("1")),
+            indices: vec![(key("1"), 1)],
+        };
+        let new = WorkspaceState {
+            focused: Some(key("1")),
+            indices: vec![(key("1"), 1), (key("2"), 2)],
+        };
+
+        let events = workspace_updates(&old, &new);
+
+        assert!(matches!(&events[..], [WorkspaceUpdate::Index(k, 2)] if *k == key("2")));
+    }
 
     #[test]
     fn assigns_missing_ids_without_overwriting_existing_ids() {
@@ -687,50 +491,5 @@ mod tests {
             normalize_workspace_ids(&mut json!([{}])),
             Err(WorkspaceError::MissingAddress)
         ));
-    }
-}
-
-fn get_workspace_name(name: WorkspaceType) -> String {
-    match name {
-        WorkspaceType::Regular(name) => name,
-        WorkspaceType::Special(name) => name.unwrap_or_default(),
-    }
-}
-
-/// Creates a function which determines if a workspace is visible.
-///
-/// This function makes a Hyprland call that allocates so it should be cached when possible,
-/// but it is only valid so long as workspaces do not change so it should not be stored long term
-fn create_is_visible() -> impl Fn(&HWorkspace) -> bool {
-    let monitors = hyprland::data::Monitors::get().map_or(Vec::new(), HyprDataVec::to_vec);
-
-    move |w| monitors.iter().any(|m| m.active_workspace.id == w.id)
-}
-
-impl From<(Visibility, HWorkspace)> for Workspace {
-    fn from((visibility, workspace): (Visibility, HWorkspace)) -> Self {
-        Self {
-            id: workspace.id as i64,
-            index: workspace.id as i64,
-            name: workspace.name,
-            monitor: workspace.monitor,
-            visibility,
-        }
-    }
-}
-
-impl<'a, 'f, F> From<(&'a HWorkspace, Option<&str>, F)> for Visibility
-where
-    F: FnOnce(&'f HWorkspace) -> bool,
-    'a: 'f,
-{
-    fn from((workspace, active_name, is_visible): (&'a HWorkspace, Option<&str>, F)) -> Self {
-        if Some(workspace.name.as_str()) == active_name {
-            Self::focused()
-        } else if is_visible(workspace) {
-            Self::visible()
-        } else {
-            Self::Hidden
-        }
     }
 }

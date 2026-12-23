@@ -1,11 +1,13 @@
 ---
 title: Workspaces
 description: Shows all current workspaces. Clicking a workspace changes focus to it.
-required_compositors: ['sway', 'hyprland', 'niri']
+required_protocols: ['ext_workspace']
 ---
 
 > [!NOTE]
-> This module is currently only supported on Sway, Hyprland and Niri.
+> This module requires the [ext-workspace](https://wayland.app/protocols/ext-workspace-v1) protocol.
+>
+> Some functionality is only supported on Sway, Hyprland and Niri due to limitations of the protocol.
 
 Shows all current workspaces. Clicking a workspace changes focus to it.
 
@@ -49,5 +51,8 @@ Shows all current workspaces. Clicking a workspace changes focus to it.
 | `.workspaces .item .icon`      | Workspace button icon (any type)                        |
 | `.workspaces .item .text-icon` | Workspace button icon (textual only)                    |
 | `.workspaces .item .image`     | Workspace button icon (image only)                      |
+
+> [!Note]
+> The `.focused` class is only supported on Sway, Hyprland and Niri due to limitations of the protocol.
 
 For more information on styling, please see the [styling guide](/guides/styling-guide).

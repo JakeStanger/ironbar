@@ -45,6 +45,8 @@ pub mod upower;
 #[cfg(feature = "volume")]
 pub mod volume;
 pub mod wayland;
+#[cfg(feature = "workspaces")]
+pub mod workspaces;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error<E> {
@@ -132,7 +134,7 @@ pub struct Clients {
     wayland: Option<Arc<wayland::Client>>,
     outputs: Option<Arc<outputs::Client>>,
     #[cfg(feature = "workspaces")]
-    workspaces: Option<Arc<dyn compositor::WorkspaceClient>>,
+    workspace_ipc: Option<Arc<dyn compositor::WorkspaceClient>>,
     #[cfg(feature = "sway")]
     sway: Option<Arc<sway::Client>>,
     #[cfg(feature = "hyprland")]
@@ -230,16 +232,21 @@ impl Clients {
     }
 
     #[cfg(feature = "workspaces")]
-    pub fn workspaces(&mut self) -> ClientResult<dyn compositor::WorkspaceClient> {
-        let client = if let Some(workspaces) = &self.workspaces {
-            workspaces.clone()
-        } else {
-            let client = compositor::Compositor::create_workspace_client(self)?;
-            self.workspaces.replace(client.clone());
-            client
+    pub fn workspaces(&mut self) -> ClientResult<workspaces::Client> {
+        let wayland = self.wayland();
+        let ipc = {
+            if self.workspace_ipc.is_none() {
+                self.workspace_ipc = compositor::Compositor::create_workspace_client(self);
+            }
+
+            self.workspace_ipc.clone()
         };
 
-        Ok(client)
+        let client = await_sync(async move {
+            self.get_or_init(None, || workspaces::Client::new(wayland, ipc))
+                .await
+        });
+        client.map_err(Into::into)
     }
 
     #[cfg(feature = "keyboard")]

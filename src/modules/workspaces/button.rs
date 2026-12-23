@@ -10,19 +10,17 @@ use tokio::sync::mpsc;
 #[derive(Debug)]
 pub struct Button {
     button: IconButton,
-    workspace_id: i64,
-    monitor: String,
+    workspace_id: Option<usize>,
     open_state: OpenState,
     conn_id: Option<SignalHandlerId>,
-    tx: mpsc::Sender<i64>,
+    tx: mpsc::Sender<usize>,
 }
 
 impl Button {
     pub fn new(
-        id: i64,
+        id: Option<usize>,
         index: i64,
         name: &str,
-        monitor: &str,
         open_state: OpenState,
         context: &WorkspaceItemContext,
     ) -> Self {
@@ -32,21 +30,15 @@ impl Button {
         button.set_widget_name(name);
         button.add_css_class("item");
 
-        let tx = context.tx.clone();
-
-        let conn_id = button.connect_clicked(move |_item| {
-            tx.send_spawn(id);
-        });
-
-        let btn = Self {
+        let mut btn = Self {
             button,
-            workspace_id: id,
-            monitor: monitor.to_string(),
+            workspace_id: None,
             open_state,
-            conn_id: Some(conn_id),
+            conn_id: None,
             tx: context.tx.clone(),
         };
 
+        btn.set_workspace_id(id);
         btn.apply_open_state();
         btn
     }
@@ -57,10 +49,6 @@ impl Button {
 
     pub fn set_label(&self, label: &str) {
         self.button.set_label(label);
-    }
-
-    pub fn open_state(&self) -> OpenState {
-        self.open_state
     }
 
     pub fn set_open_state(&mut self, open_state: OpenState) {
@@ -101,27 +89,28 @@ impl Button {
         }
     }
 
-    pub fn workspace_id(&self) -> i64 {
+    pub fn workspace_id(&self) -> Option<usize> {
         self.workspace_id
     }
 
-    pub fn set_workspace_id(&mut self, id: i64) {
+    /// Sets the workspace activated on click,
+    /// or `None` for a closed favourite.
+    pub fn set_workspace_id(&mut self, id: Option<usize>) {
+        if self.workspace_id == id {
+            return;
+        }
+
         self.workspace_id = id;
         if let Some(conn_id) = self.conn_id.take() {
             self.button.disconnect(conn_id);
         }
-        let tx = self.tx.clone();
-        let conn_id = self.button.connect_clicked(move |_item| {
-            tx.send_spawn(id);
-        });
-        self.conn_id = Some(conn_id);
-    }
 
-    pub fn monitor(&self) -> &str {
-        &self.monitor
-    }
-
-    pub fn set_monitor(&mut self, monitor: &str) {
-        self.monitor = monitor.to_string();
+        if let Some(id) = id {
+            let tx = self.tx.clone();
+            let conn_id = self.button.connect_clicked(move |_item| {
+                tx.send_spawn(id);
+            });
+            self.conn_id = Some(conn_id);
+        }
     }
 }

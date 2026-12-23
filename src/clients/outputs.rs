@@ -8,7 +8,7 @@ use crate::{Ironbar, arc_mut, debug, get_display, info, lock, register_client};
 use gtk::gdk::Monitor;
 use gtk::gdk::prelude::*;
 use smithay_client_toolkit::output::OutputInfo;
-use tokio::sync::broadcast::{self, Sender};
+use tokio::sync::broadcast::{self};
 
 #[derive(Debug, Clone)]
 pub enum MonitorState {
@@ -68,7 +68,7 @@ impl MonitorProxy {
         self
     }
 
-    fn maybe_send(&self, tx: &Sender<MonitorEvent>) {
+    fn maybe_send(&self, tx: &broadcast::Sender<MonitorEvent>) {
         match &self.state {
             InternalMonitorState::Disconnected => {
                 info!("Monitor {} disconnected", self.connector);

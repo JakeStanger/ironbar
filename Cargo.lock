@@ -1985,6 +1985,7 @@ dependencies = [
  "vergen-git2",
  "walkdir",
  "wayland-client",
+ "wayland-protocols",
  "wayland-protocols-wlr",
  "zbus 6.6.0",
 ]
