@@ -419,14 +419,15 @@ impl Client {
         prev_workspace.replace(workspace);
     }
 
-    /// Gets a workspace by name from the server, given the active workspace if known.
+    /// Gets a workspace by name or ID from the server, given the active workspace if known.
     #[cfg(feature = "workspaces+hyprland")]
     fn get_workspace(
         name: &str,
         active: Option<&Workspace>,
     ) -> std::result::Result<Option<Workspace>, WorkspaceError> {
         let workspace = get_normalized_workspaces()?.into_iter().find_map(|w| {
-            if w.name == name {
+            // Since 0.57, `focusedmon` sends the ID of numbered workspaces instead of their display name
+            if w.name == name || w.id.to_string() == name {
                 let vis = Visibility::from((&w, active.map(|w| w.name.as_ref()), &|w| {
                     create_is_visible()(w)
                 }));
