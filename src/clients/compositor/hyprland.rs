@@ -13,7 +13,7 @@ use hyprland::event_listener::EventListener;
 use hyprland::prelude::*;
 use hyprland::shared::{HyprDataVec, WorkspaceType};
 #[cfg(feature = "workspaces+hyprland")]
-use serde::Deserialize;
+use serde::{Deserialize, de::DeserializeOwned};
 #[cfg(feature = "workspaces+hyprland")]
 use std::io::{Read, Write};
 #[cfg(feature = "workspaces+hyprland")]
@@ -294,33 +294,46 @@ impl Client {
                 let _lock = lock!(lock);
                 debug!("Received urgent state: {address:?}");
 
-                let clients = match hyprland::data::Clients::get() {
+                let clients = match query_hyprland::<Vec<UrgentClient>>(b"j/clients") {
                     Ok(clients) => clients,
                     Err(err) => {
                         error!("Failed to get clients: {err}");
                         return;
                     }
                 };
-                clients.iter().find(|c| c.address == address).map_or_else(
-                    || {
-                        error!("Unable to locate client");
-                    },
-                    |c| {
-                        let is_focused = lock!(active)
-                            .as_ref()
-                            .is_some_and(|w| w.id == c.workspace.id as i64);
+                let Some(client) = clients.into_iter().find(|client| client.address == address) else {
+                    error!("Unable to locate client");
+                    return;
+                };
 
-                        if is_focused {
-                            debug!("Ignoring urgent state on focused workspace");
+                let workspace_id = match client.workspace.id {
+                    Some(id) => id,
+                    None => match get_normalized_workspaces() {
+                        Ok(workspaces) => {
+                            let Some(workspace) = workspaces
+                                .into_iter()
+                                .find(|workspace| workspace.name == client.workspace.name)
+                            else {
+                                warn!(name = %client.workspace.name, "Unable to locate urgent workspace");
+                                return;
+                            };
+                            workspace.id
+                        }
+                        Err(err) => {
+                            error!("Failed to get workspace for urgent client: {err}");
                             return;
                         }
-
-                        tx.send_expect(WorkspaceUpdate::Urgent {
-                            id: c.workspace.id as i64,
-                            urgent: true,
-                        });
                     },
-                );
+                };
+
+                let id = i64::from(workspace_id);
+                let is_focused = lock!(active).as_ref().is_some_and(|w| w.id == id);
+                if is_focused {
+                    debug!("Ignoring urgent state on focused workspace");
+                    return;
+                }
+
+                tx.send_expect(WorkspaceUpdate::Urgent { id, urgent: true });
             });
         }
     }
@@ -567,18 +580,38 @@ struct HyprlandStatus {
 
 #[cfg(feature = "workspaces+hyprland")]
 fn get_hyprland_config_provider() -> std::result::Result<String, WorkspaceError> {
+    let status = query_hyprland::<HyprlandStatus>(b"j/status")?;
+    Ok(status.config_provider)
+}
+
+#[cfg(feature = "workspaces+hyprland")]
+#[derive(Deserialize)]
+struct UrgentClient {
+    address: hyprland::shared::Address,
+    workspace: ClientWorkspace,
+}
+
+#[cfg(feature = "workspaces+hyprland")]
+#[derive(Deserialize)]
+struct ClientWorkspace {
+    id: Option<i32>,
+    name: String,
+}
+
+#[cfg(feature = "workspaces+hyprland")]
+fn query_hyprland<T: DeserializeOwned>(command: &[u8]) -> std::result::Result<T, WorkspaceError> {
     let runtime_dir = std::env::var("XDG_RUNTIME_DIR")
         .or_else(|_| std::env::var("UID").map(|uid| format!("/run/user/{uid}")))?;
     let instance = std::env::var("HYPRLAND_INSTANCE_SIGNATURE")?;
     let socket_path = format!("{runtime_dir}/hypr/{instance}/.socket.sock");
 
     let mut stream = UnixStream::connect(socket_path)?;
-    stream.write_all(b"j/status")?;
+    stream.write_all(command)?;
 
     let mut response = String::new();
     stream.read_to_string(&mut response)?;
 
-    Ok(serde_json::from_str::<HyprlandStatus>(&response)?.config_provider)
+    Ok(serde_json::from_str(&response)?)
 }
 
 #[cfg(feature = "workspaces+hyprland")]
@@ -626,27 +659,130 @@ fn normalize_workspace_ids(
 
 #[cfg(feature = "workspaces+hyprland")]
 fn get_normalized_workspaces() -> std::result::Result<Vec<HWorkspace>, WorkspaceError> {
-    let runtime_dir = std::env::var("XDG_RUNTIME_DIR")?;
-    let instance = std::env::var("HYPRLAND_INSTANCE_SIGNATURE")?;
-    let socket_path = format!("{runtime_dir}/hypr/{instance}/.socket.sock");
-
-    let mut stream = UnixStream::connect(socket_path)?;
-    stream.write_all(b"j/workspaces")?;
-
-    let mut response = String::new();
-    stream.read_to_string(&mut response)?;
-
-    let mut data: serde_json::Value = serde_json::from_str(&response)?;
+    let mut data = query_hyprland::<serde_json::Value>(b"j/workspaces")?;
 
     normalize_workspace_ids(&mut data)?;
 
     Ok(serde_json::from_value(data)?)
 }
 
+#[cfg(feature = "workspaces+hyprland")]
+#[derive(Debug, Clone, Copy)]
+enum WorkspaceEventKind {
+    Create,
+    Destroy,
+    Focus,
+    Move,
+}
+
+#[cfg(feature = "workspaces+hyprland")]
+#[derive(Debug)]
+struct WorkspaceEvent<'a> {
+    kind: WorkspaceEventKind,
+    selector: &'a str,
+    name: &'a str,
+}
+
+#[cfg(feature = "workspaces+hyprland")]
+fn parse_workspace_event(
+    line: &str,
+) -> std::result::Result<Option<WorkspaceEvent<'_>>, &'static str> {
+    let line = line.trim_end_matches(['\r', '\n']);
+    let (event, payload) = line.split_once(">>").ok_or("missing event separator")?;
+
+    let kind = match event {
+        "createworkspacev2" => WorkspaceEventKind::Create,
+        "destroyworkspacev2" => WorkspaceEventKind::Destroy,
+        "workspacev2" => WorkspaceEventKind::Focus,
+        "moveworkspacev2" => WorkspaceEventKind::Move,
+        _ => return Ok(None),
+    };
+
+    let (selector, remaining) = payload.split_once(',').ok_or("missing workspace name")?;
+    if selector.is_empty() {
+        return Err("missing workspace selector");
+    }
+
+    let name = if matches!(kind, WorkspaceEventKind::Move) {
+        let (name, monitor) = remaining.split_once(',').ok_or("missing monitor")?;
+        if monitor.is_empty() {
+            return Err("missing monitor");
+        }
+        name
+    } else {
+        remaining
+    };
+
+    Ok(Some(WorkspaceEvent {
+        kind,
+        selector,
+        name,
+    }))
+}
+
+#[cfg(feature = "workspaces+hyprland")]
+fn handle_workspace_event(
+    event: WorkspaceEvent<'_>,
+    cache: &mut HashMap<String, Workspace>,
+    active: &mut Option<Workspace>,
+    tx: &Sender<WorkspaceUpdate>,
+    lookup: impl FnOnce(&str, &str) -> std::result::Result<Option<Workspace>, WorkspaceError>,
+) -> std::result::Result<(), WorkspaceError> {
+    if matches!(event.kind, WorkspaceEventKind::Destroy) {
+        if let Some(workspace) = cache.remove(event.selector) {
+            if active
+                .as_ref()
+                .is_some_and(|current| current.id == workspace.id)
+            {
+                *active = None;
+            }
+            tx.send_expect(WorkspaceUpdate::Remove(workspace.id));
+        }
+        return Ok(());
+    }
+
+    let Some(mut workspace) = lookup(event.selector, event.name)? else {
+        warn!(
+            selector = event.selector,
+            "Workspace missing from IPC response"
+        );
+        return Ok(());
+    };
+
+    if matches!(event.kind, WorkspaceEventKind::Focus) {
+        workspace.visibility = Visibility::focused();
+    }
+
+    cache.insert(event.selector.to_owned(), workspace.clone());
+
+    match event.kind {
+        WorkspaceEventKind::Create => tx.send_expect(WorkspaceUpdate::Add(workspace)),
+        WorkspaceEventKind::Move => tx.send_expect(WorkspaceUpdate::Move(workspace)),
+        WorkspaceEventKind::Focus => Client::send_focus_change(active, workspace, tx),
+        WorkspaceEventKind::Destroy => unreachable!("destroy handled from cache"),
+    }
+
+    Ok(())
+}
+
 #[cfg(all(test, feature = "workspaces+hyprland"))]
 mod tests {
-    use super::{WorkspaceError, normalize_workspace_ids};
+    use super::{UrgentClient, WorkspaceError, normalize_workspace_ids};
     use serde_json::json;
+
+    #[test]
+    fn reads_clients_with_and_without_numeric_workspace_ids() {
+        let clients: Vec<UrgentClient> = serde_json::from_value(json!([
+            {"address": "0xabcd", "workspace": {"name": "special:term"}},
+            {"address": "0x1234", "workspace": {"id": 3, "name": "3"}}
+        ]))
+        .expect("client lookup should accept workspaces without numeric IDs");
+
+        assert_eq!(clients[0].address, hyprland::shared::Address::new("abcd"));
+        assert_eq!(clients[0].workspace.id, None);
+        assert_eq!(clients[0].workspace.name, "special:term");
+        assert_eq!(clients[1].workspace.id, Some(3));
+    }
 
     #[test]
     fn assigns_missing_ids_without_overwriting_existing_ids() {
