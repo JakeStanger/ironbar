@@ -1,6 +1,6 @@
 use crate::desktop_file::DesktopFiles;
 use crate::gtk_helpers::{IronbarGlibExt, IronbarPaintableExt};
-use crate::{arc_mut, lock, rc_mut, spawn};
+use crate::{rc_mut, spawn};
 use color_eyre::{Help, Report, Result};
 use glib::Bytes;
 use gtk::gdk::{Paintable, Texture};
@@ -11,7 +11,6 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
 use tracing::{debug, warn};
 
 fn lookup_icon(theme: &IconTheme, name: &str, size: i32, scale: i32) -> IconPaintable {
@@ -76,7 +75,7 @@ pub struct Provider {
     desktop_files: DesktopFiles,
     icon_theme: RefCell<Option<IconTheme>>,
     overrides: Rc<RefCell<HashMap<String, String>>>,
-    cache: Arc<Mutex<Cache>>,
+    cache: Rc<RefCell<Cache>>,
 }
 
 impl Provider {
@@ -88,7 +87,7 @@ impl Provider {
             desktop_files,
             icon_theme: RefCell::new(None),
             overrides: rc_mut!(overrides_map),
-            cache: arc_mut!(Cache::new()),
+            cache: rc_mut!(Cache::new()),
         }
     }
 
@@ -111,13 +110,14 @@ impl Provider {
         let image_ref = self.get_ref(input, size).await?;
         debug!("image ref for {input}: {:?}", image_ref);
 
-        let paintable = if let Some(pixbuf) = lock!(self.cache).paintable_cache.get(&image_ref) {
+        let paintable = if let Some(pixbuf) = self.cache.borrow().paintable_cache.get(&image_ref) {
             pixbuf.clone()
         } else {
             let pixbuf =
                 Self::get_paintable(&image_ref, picture.scale_factor(), use_fallback).await?;
 
-            lock!(self.cache)
+            self.cache
+                .borrow_mut()
                 .paintable_cache
                 .insert(image_ref, pixbuf.clone());
 
@@ -157,13 +157,14 @@ impl Provider {
     async fn get_ref(&self, input: &str, size: i32) -> Result<ImageRef> {
         let key = (input.into(), size);
 
-        if let Some(location) = lock!(self.cache).location_cache.get(&key) {
+        if let Some(location) = self.cache.borrow().location_cache.get(&key) {
             Ok(location.clone())
         } else {
             let location = self.resolve_location(input, size, 0).await?;
             let image_ref = ImageRef::new(size, location, self.icon_theme());
 
-            lock!(self.cache)
+            self.cache
+                .borrow_mut()
                 .location_cache
                 .insert(key, image_ref.clone());
             Ok(image_ref)
@@ -379,10 +380,10 @@ impl Provider {
 
         // `None` resets `custom_theme`, so the theme follows `gtk-icon-theme-name` again
         icon_theme.set_theme_name(theme);
-        lock!(self.cache).clear();
+        self.cache.borrow_mut().clear();
 
         *self.icon_theme.borrow_mut() = Some(icon_theme);
-        lock!(self.cache).clear();
+        self.cache.borrow_mut().clear();
     }
 
     pub fn set_overrides(&self, overrides: &HashMap<String, String>) {
@@ -391,6 +392,6 @@ impl Provider {
 
         self.overrides.replace(overrides_map);
 
-        lock!(self.cache).clear();
+        self.cache.borrow_mut().clear();
     }
 }

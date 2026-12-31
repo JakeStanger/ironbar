@@ -31,7 +31,7 @@ impl Client {
 
     /// Subscribes to events from outputs.
     pub fn subscribe_outputs(&self) -> broadcast::Receiver<OutputEvent> {
-        self.output_channel.0.subscribe()
+        self.output_channel.subscribe()
     }
 }
 

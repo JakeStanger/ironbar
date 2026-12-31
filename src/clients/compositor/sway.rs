@@ -34,16 +34,15 @@ impl super::WorkspaceClient for Client {
 
         await_sync(async {
             //tracked to catch rename/move
-            let focused = get_workspaces(self)
+            let mut focused = get_workspaces(self)
                 .await
                 .iter()
                 .find(|w| w.focused)
                 .map(|w| w.id);
-            let focused = std::sync::Mutex::new(focused);
 
             let res = self
                 .add_listener::<WorkspaceEvent>(move |event| {
-                    for event in workspace_updates(event, &mut *crate::lock!(focused)) {
+                    for event in workspace_updates(event, &mut focused) {
                         tx.send_expect(event);
                     }
                 })

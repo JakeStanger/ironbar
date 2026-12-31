@@ -2,11 +2,11 @@ mod macros;
 mod wl_output;
 mod wl_seat;
 
-use crate::{arc_mut, lock, register_client, spawn, spawn_blocking};
+use crate::{lock, register_client, spawn, spawn_blocking};
 use std::process::exit;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
-use crate::channels::SyncSenderExt;
+use crate::channels::{BroadcastChannel, SyncSenderExt};
 use calloop_channel::Event::Msg;
 use ironbar_core::error::{ERR_CHANNEL_RECV, ExitCode};
 use smithay_client_toolkit::output::OutputState;
@@ -20,7 +20,7 @@ use smithay_client_toolkit::{
     delegate_output, delegate_registry, delegate_seat, registry_handlers,
 };
 use thiserror::Error;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::mpsc;
 use tracing::{debug, error, trace};
 use wayland_client::globals::{BindError, registry_queue_init};
 use wayland_client::{Connection, QueueHandle};
@@ -126,16 +126,6 @@ pub enum Response {
     WorkspacesAll(Option<Vec<Workspace>>),
 }
 
-#[derive(Debug)]
-#[allow(dead_code)]
-struct BroadcastChannel<T>(broadcast::Sender<T>, Arc<Mutex<broadcast::Receiver<T>>>);
-
-impl<T> From<(broadcast::Sender<T>, broadcast::Receiver<T>)> for BroadcastChannel<T> {
-    fn from(value: (broadcast::Sender<T>, broadcast::Receiver<T>)) -> Self {
-        Self(value.0, arc_mut!(value.1))
-    }
-}
-
 #[derive(Debug, Error)]
 pub enum Error {
     #[error(
@@ -153,7 +143,7 @@ pub enum Error {
 #[derive(Debug)]
 pub struct Client {
     tx: calloop_channel::Sender<Request>,
-    rx: Arc<Mutex<std::sync::mpsc::Receiver<Response>>>,
+    rx: Mutex<std::sync::mpsc::Receiver<Response>>,
 
     output_channel: BroadcastChannel<OutputEvent>,
     #[cfg(any(feature = "focused", feature = "launcher"))]
@@ -171,15 +161,15 @@ impl Client {
         let (request_tx, request_rx) = calloop_channel::channel();
         let (response_tx, response_rx) = std::sync::mpsc::channel();
 
-        let output_channel = broadcast::channel(32);
+        let output_channel = BroadcastChannel::new(32);
         #[cfg(any(feature = "focused", feature = "launcher"))]
-        let toplevel_channel = broadcast::channel(32);
+        let toplevel_channel = BroadcastChannel::new(32);
 
         #[cfg(feature = "clipboard")]
-        let clipboard_channel = broadcast::channel(32);
+        let clipboard_channel = BroadcastChannel::new(32);
 
         #[cfg(feature = "workspaces")]
-        let workspace_channel = broadcast::channel(32);
+        let workspace_channel = BroadcastChannel::new(32);
 
         spawn_blocking(move || {
             Environment::spawn(event_tx, request_rx, response_tx);
@@ -187,15 +177,15 @@ impl Client {
 
         // listen to events
         {
-            let output_tx = output_channel.0.clone();
+            let output_tx = output_channel.clone();
             #[cfg(any(feature = "focused", feature = "launcher"))]
-            let toplevel_tx = toplevel_channel.0.clone();
+            let toplevel_tx = toplevel_channel.clone();
 
             #[cfg(feature = "clipboard")]
-            let clipboard_tx = clipboard_channel.0.clone();
+            let clipboard_tx = clipboard_channel.clone();
 
             #[cfg(feature = "workspaces")]
-            let workspace_tx = workspace_channel.0.clone();
+            let workspace_tx = workspace_channel.clone();
 
             spawn(async move {
                 while let Some(event) = event_rx.recv().await {
@@ -214,23 +204,24 @@ impl Client {
 
         Self {
             tx: request_tx,
-            rx: arc_mut!(response_rx),
+            rx: Mutex::new(response_rx),
 
-            output_channel: output_channel.into(),
+            output_channel,
             #[cfg(any(feature = "focused", feature = "launcher"))]
-            toplevel_channel: toplevel_channel.into(),
+            toplevel_channel,
             #[cfg(feature = "clipboard")]
-            clipboard_channel: clipboard_channel.into(),
+            clipboard_channel,
             #[cfg(feature = "workspaces")]
-            workspace_channel: workspace_channel.into(),
+            workspace_channel,
         }
     }
 
     /// Sends a request to the environment event loop,
     /// and returns the response.
     fn send_request(&self, request: Request) -> Response {
+        let rx = lock!(self.rx);
         self.tx.send_expect(request);
-        lock!(self.rx).recv().expect(ERR_CHANNEL_RECV)
+        rx.recv().expect(ERR_CHANNEL_RECV)
     }
 
     /// Sends a round-trip request to the client,
@@ -270,7 +261,7 @@ pub struct Environment {
 
     // local state
     #[cfg(feature = "clipboard")]
-    clipboard: Arc<Mutex<Option<ClipboardItem>>>,
+    clipboard: std::sync::Arc<Mutex<Option<ClipboardItem>>>,
 }
 
 delegate_registry!(Environment);
@@ -394,7 +385,7 @@ impl Environment {
             #[cfg(feature = "clipboard")]
             copy_paste_sources: vec![],
             #[cfg(feature = "clipboard")]
-            clipboard: arc_mut!(None),
+            clipboard: crate::arc_mut!(None),
         };
 
         loop_handle

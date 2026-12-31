@@ -15,7 +15,7 @@ use crate::desktop_file::open_program;
 use crate::gtk_helpers::{IronbarGtkExt, IronbarLabelExt};
 use crate::modules::launcher::item::{FocusingMode, ImageTextButton};
 use crate::modules::launcher::pagination::{IconContext, Pagination};
-use crate::{arc_mut, lock, module_impl, rc_mut, spawn, write_lock};
+use crate::{arc_mut, lock, module_impl, rc_mut, spawn};
 use color_eyre::Report;
 use gtk::prelude::*;
 use gtk::{Button, EventControllerMotion, Orientation};
@@ -514,7 +514,7 @@ impl Module<gtk::Box> for LauncherModule {
                                 button.set_open(true);
                                 button.set_focused(win.open_state.is_focused());
 
-                                write_lock!(button.menu_state).num_windows += 1;
+                                button.menu_state.borrow_mut().num_windows += 1;
                             }
                         }
                         LauncherUpdate::RemoveItem(app_id) => {
@@ -547,7 +547,7 @@ impl Module<gtk::Box> for LauncherModule {
                             if let Some(button) = buttons.borrow().get(&app_id) {
                                 button.set_focused(false);
 
-                                let mut menu_state = write_lock!(button.menu_state);
+                                let mut menu_state = button.menu_state.borrow_mut();
                                 menu_state.num_windows -= 1;
                             }
                         }

@@ -3,17 +3,17 @@ use crate::channels::AsyncSenderExt;
 use crate::clients::wayland::ToplevelInfo;
 use crate::config::{BarPosition, TruncateMode};
 use crate::gtk_helpers::{IronbarGtkExt, IronbarLabelExt, MouseButton};
+use crate::image;
 use crate::modules::launcher::{ItemEvent, LauncherUpdate};
 use crate::modules::{ModuleUpdateEvent, PopupButton};
-use crate::{image, read_lock};
 use gtk::prelude::*;
 use gtk::{
     Align, Button, ContentFit, EventControllerMotion, Justification, Label, Orientation, Picture,
 };
 use indexmap::IndexMap;
+use std::cell::RefCell;
 use std::ops::Deref;
 use std::rc::Rc;
-use std::sync::RwLock;
 use tokio::sync::mpsc::Sender;
 
 #[derive(Debug, Clone)]
@@ -173,7 +173,7 @@ pub struct ItemButton {
     pub button: ImageTextButton,
     pub persistent: bool,
     pub show_names: bool,
-    pub menu_state: Rc<RwLock<MenuState>>,
+    pub menu_state: Rc<RefCell<MenuState>>,
 }
 
 #[derive(Clone, Copy)]
@@ -232,7 +232,7 @@ impl ItemButton {
             button.add_css_class("focused");
         }
 
-        let menu_state = Rc::new(RwLock::new(MenuState {
+        let menu_state = Rc::new(RefCell::new(MenuState {
             num_windows: item.windows.len(),
         }));
 
@@ -245,7 +245,7 @@ impl ItemButton {
             button.connect_pressed(MouseButton::Primary, move || {
                 // lazy check :| TODO: Improve this
                 if button2.has_css_class("open") {
-                    let menu_state = read_lock!(menu_state);
+                    let menu_state = menu_state.borrow();
 
                     if button2.has_css_class("focused") && menu_state.num_windows == 1 {
                         tx.send_spawn(ItemEvent::MinimizeItem(app_id.clone()));
@@ -277,7 +277,7 @@ impl ItemButton {
             let button = button.clone();
 
             event_controller.connect_enter(move |_, _, _| {
-                let menu_state = read_lock!(menu_state);
+                let menu_state = menu_state.borrow();
 
                 if menu_state.num_windows > 1 {
                     tx.send_update_spawn(LauncherUpdate::Hover(app_id.clone()));

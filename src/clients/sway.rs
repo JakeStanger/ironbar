@@ -6,13 +6,13 @@ use tokio::sync::Mutex;
 use tracing::{info, trace};
 
 type Result<T> = std::result::Result<T, swayipc_async::Error>;
-type SyncFn<T> = dyn Fn(&T) + Sync + Send;
+type Listener = Box<dyn FnMut(&Event) + Send>;
 
 struct TaskState {
     join_handle: Option<tokio::task::JoinHandle<Result<()>>>,
-    // could have been a `HashMap<EventType, Vec<Box<dyn Fn(&Event) + Sync + Send>>>`, but we don't
+    // could have been a `HashMap<EventType, Vec<Listener>>`, but we don't
     // expect enough listeners to justify the constant overhead of a hashmap.
-    listeners: Arc<Vec<(EventType, Box<SyncFn<Event>>)>>,
+    listeners: Arc<Mutex<Vec<(EventType, Listener)>>>,
 }
 
 pub struct Client {
@@ -38,7 +38,7 @@ impl Client {
         Ok(Self {
             connection: client,
             task_state: Mutex::new(TaskState {
-                listeners: Arc::new(Vec::new()),
+                listeners: Arc::default(),
                 join_handle: None,
             }),
         })
@@ -50,7 +50,7 @@ impl Client {
 
     pub async fn add_listener<T: SwayIpcEvent>(
         &self,
-        f: impl Fn(&T) + Sync + Send + 'static,
+        mut f: impl FnMut(&T) + Send + 'static,
     ) -> Result<()> {
         self.add_listener_type(
             T::EVENT_TYPE,
@@ -62,11 +62,7 @@ impl Client {
         .await
     }
 
-    pub async fn add_listener_type(
-        &self,
-        event_type: EventType,
-        f: Box<SyncFn<Event>>,
-    ) -> Result<()> {
+    pub async fn add_listener_type(&self, event_type: EventType, f: Listener) -> Result<()> {
         // abort current running task
         let TaskState {
             join_handle,
@@ -78,18 +74,14 @@ impl Client {
             let _ = handle.await;
         }
 
-        // Only the task and self have a reference to listeners, and we just abort the task. This
-        // is the only reference to listeners, so we can safely get a mutable reference.
-        let listeners_mut =
-            Arc::get_mut(listeners).expect("should get mutable reference to listeners");
-
-        listeners_mut.push((event_type, f));
+        // held by the task for as long as it runs, and we just aborted it
+        let mut listeners = listeners.clone().lock_owned().await;
+        listeners.push((event_type, f));
 
         // create new client as subscription takes ownership
         let client = Connection::new().await?;
 
         let event_types = listeners.iter().map(|(t, _)| *t).collect::<Vec<_>>();
-        let listeners = listeners.clone();
 
         let handle = spawn(async move {
             let mut events = client.subscribe(&event_types).await?;
@@ -98,7 +90,7 @@ impl Client {
                 trace!("event: {:?}", event);
                 let event = event?;
                 let ty = sway_event_to_event_type(&event);
-                for (t, f) in listeners.iter() {
+                for (t, f) in listeners.iter_mut() {
                     if *t == ty {
                         f(&event);
                     }

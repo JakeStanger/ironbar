@@ -1,9 +1,8 @@
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
 
 use super::wayland;
-use crate::channels::SyncSenderExt;
+use crate::channels::{BroadcastChannel, SyncSenderExt};
 use crate::{Ironbar, arc_mut, debug, get_display, info, lock, register_client};
 use gtk::gdk::Monitor;
 use gtk::gdk::prelude::*;
@@ -90,16 +89,6 @@ impl MonitorProxy {
 }
 
 #[derive(Debug)]
-#[allow(dead_code)]
-struct BroadcastChannel<T>(broadcast::Sender<T>, Arc<Mutex<broadcast::Receiver<T>>>);
-
-impl<T> From<(broadcast::Sender<T>, broadcast::Receiver<T>)> for BroadcastChannel<T> {
-    fn from(value: (broadcast::Sender<T>, broadcast::Receiver<T>)) -> Self {
-        Self(value.0, arc_mut!(value.1))
-    }
-}
-
-#[derive(Debug)]
 pub struct Client {
     // Associates a connector ID (e.g. HDMI-1) to a state
     output_channel: BroadcastChannel<MonitorEvent>,
@@ -108,7 +97,7 @@ pub struct Client {
 impl Client {
     pub(crate) fn new() -> Self {
         Self {
-            output_channel: broadcast::channel(8).into(),
+            output_channel: BroadcastChannel::new(8),
         }
     }
 
@@ -120,7 +109,7 @@ impl Client {
         // listen to wayland events
         {
             let monitors = monitors.clone();
-            let output_tx = self.output_channel.0.clone();
+            let output_tx = self.output_channel.clone();
 
             glib::spawn_future_local(async move {
                 while let Ok(event) = rx_wl_outputs.recv().await {
@@ -147,7 +136,7 @@ impl Client {
 
         // listen to GDK events
         {
-            let output_tx = self.output_channel.0.clone();
+            let output_tx = self.output_channel.clone();
             let monitors = monitors.clone();
 
             let display = get_display();
@@ -188,7 +177,7 @@ impl Client {
 
     /// Subscribes to events
     pub fn subscribe(&self) -> broadcast::Receiver<MonitorEvent> {
-        self.output_channel.0.subscribe()
+        self.output_channel.subscribe()
     }
 }
 

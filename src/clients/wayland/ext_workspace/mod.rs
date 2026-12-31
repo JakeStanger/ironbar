@@ -61,7 +61,7 @@ impl Client {
 
     /// Subscribes to workspace events.
     pub fn subscribe_workspaces(&self) -> broadcast::Receiver<WorkspaceEvent> {
-        self.workspace_channel.0.subscribe()
+        self.workspace_channel.subscribe()
     }
 }
 

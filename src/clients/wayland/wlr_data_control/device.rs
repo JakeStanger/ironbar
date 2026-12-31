@@ -20,9 +20,9 @@ pub struct DataControlDevice {
 #[derive(Debug, Default)]
 pub struct DataControlDeviceInner {
     /// the active selection offer and its data
-    selection_offer: Arc<Mutex<Option<ZwlrDataControlOfferV1>>>,
+    selection_offer: Option<ZwlrDataControlOfferV1>,
     /// the active undetermined offers and their data
-    pub undetermined_offers: Arc<Mutex<Vec<ZwlrDataControlOfferV1>>>,
+    pub undetermined_offers: Vec<ZwlrDataControlOfferV1>,
 }
 
 #[derive(Debug, Default)]
@@ -37,9 +37,9 @@ pub trait DataControlDeviceDataExt: Send + Sync {
 
     fn selection_mime_types(&self) -> Vec<String> {
         let inner = self.data_control_device_data();
-        let offer = &lock!(inner.inner).selection_offer;
 
-        lock!(offer)
+        lock!(inner.inner)
+            .selection_offer
             .as_ref()
             .map(|offer| {
                 let data = offer
@@ -53,14 +53,16 @@ pub trait DataControlDeviceDataExt: Send + Sync {
     /// Get the active selection offer if it exists.
     fn selection_offer(&self) -> Option<SelectionOffer> {
         let inner = self.data_control_device_data();
-        let offer = &lock!(inner.inner).selection_offer;
 
-        lock!(offer).as_ref().and_then(|offer| {
-            let data = offer
-                .data::<Self::DataControlOfferInner>()
-                .expect(ERR_WAYLAND_DATA);
-            data.as_selection_offer()
-        })
+        lock!(inner.inner)
+            .selection_offer
+            .as_ref()
+            .and_then(|offer| {
+                let data = offer
+                    .data::<Self::DataControlOfferInner>()
+                    .expect(ERR_WAYLAND_DATA);
+                data.as_selection_offer()
+            })
     }
 }
 
@@ -114,13 +116,13 @@ where
         qh: &QueueHandle<D>,
     ) {
         let data = data.data_control_device_data();
-        let inner = lock!(data.inner);
+        let mut inner = lock!(data.inner);
 
         match event {
             Event::DataOffer { id } => {
                 // XXX Drop done here to prevent Mutex deadlocks.S
 
-                lock!(inner.undetermined_offers).push(id.clone());
+                inner.undetermined_offers.push(id.clone());
                 let data = id
                     .data::<V>()
                     .expect(ERR_WAYLAND_DATA)
@@ -131,14 +133,8 @@ where
                 drop(inner);
             }
             Event::Selection { id } => {
-                let mut selection_offer = lock!(inner.selection_offer);
-
                 if let Some(offer) = id {
-                    let mut undetermined = lock!(inner.undetermined_offers);
-                    if let Some(i) = undetermined.iter().position(|o| o == &offer) {
-                        undetermined.remove(i);
-                    }
-                    drop(undetermined);
+                    inner.undetermined_offers.retain(|o| o != &offer);
 
                     let data = offer
                         .data::<V>()
@@ -146,8 +142,7 @@ where
                         .data_control_offer_data();
                     data.to_selection_offer();
                     // XXX Drop done here to prevent Mutex deadlocks.
-                    *selection_offer = Some(offer.clone());
-                    drop(selection_offer);
+                    inner.selection_offer = Some(offer.clone());
                     drop(inner);
                     state.selection(
                         conn,
@@ -157,7 +152,7 @@ where
                         },
                     );
                 } else {
-                    *selection_offer = None;
+                    inner.selection_offer = None;
                 }
             }
             Event::Finished => {

@@ -47,7 +47,7 @@ impl Client {
 
     /// Subscribes to events from toplevels.
     pub fn subscribe_toplevels(&self) -> broadcast::Receiver<ToplevelEvent> {
-        self.toplevel_channel.0.subscribe()
+        self.toplevel_channel.subscribe()
     }
 }
 

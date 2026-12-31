@@ -134,7 +134,7 @@ impl Client {
     /// Subscribes to the system clipboard,
     /// receiving all new copied items.
     pub fn subscribe_clipboard(&self) -> broadcast::Receiver<ClipboardItem> {
-        self.clipboard_channel.0.subscribe()
+        self.clipboard_channel.subscribe()
     }
 }
 
